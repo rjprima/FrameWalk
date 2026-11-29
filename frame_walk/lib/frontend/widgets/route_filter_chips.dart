@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 class RouteFilterChips extends StatelessWidget {
   const RouteFilterChips({
@@ -21,8 +22,8 @@ class RouteFilterChips extends StatelessWidget {
   final ValueChanged<String> onDistanceChanged;
   final ValueChanged<String> onSceneryChanged;
 
-  static const Color lightGreen = Color(0xFFE2E9DF);
-  static const Color darkGreen = Color(0xFF195B50);
+  static const Color lightGreen = AppTheme.lightGreen;
+  static const Color darkGreen = AppTheme.teal;
 
   Widget _buildChip({
     required String label,

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../backend/providers/profile_provider.dart';
 import '../../backend/services/auth_service.dart';
+import '../theme/app_theme.dart';
 
 // the account page, displaying the user's information and statistics and a button to log out
 class AccountPage extends StatelessWidget {
@@ -98,7 +99,7 @@ class AccountPage extends StatelessWidget {
       children: [
         // placeholder avatar
         CircleAvatar(
-          backgroundColor: const Color(0xFFE2E9DF), // TODO: add this light green to app theme, it's used in activty page and route filter chips too
+          backgroundColor: AppTheme.lightGreen,
           radius: 27,
           child: const Icon(Icons.person_outline, size: 32),
         ),

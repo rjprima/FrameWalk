@@ -100,7 +100,7 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
     };
   }
 
-  // White dots at each bend, like the Map page.
+  // White dots at each bend
   Set<Circle> _buildCircles() {
     return {
       for (var i = 1; i < _routePoints.length - 1; i++)
@@ -266,7 +266,7 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                                   child: ElevatedButton(
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor:
-                                          colorScheme.secondaryContainer,
+                                          AppTheme.lightGreen,
                                       foregroundColor:
                                           colorScheme.onSecondaryContainer,
                                       elevation: 0,
@@ -352,6 +352,7 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                             Expanded(
                               child: Card(
                                 elevation: 2,
+                                color: AppTheme.lightGreen,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
