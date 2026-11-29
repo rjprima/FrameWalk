@@ -21,3 +21,28 @@ String CreateStopString(String id, String name, String prompt, double lat, doubl
     longitude: \'$lng\',
   ),\n''';
 }
+
+String CreateLatLng(double lat, double lng) {
+  return "LatLng($lat, $lng),\n";
+}
+
+String FormatString(List<String> stops, List<String> points, name) {
+  var ret = "static const List<LatLng> ${name}_route_points = [\n";
+
+  for (int i = 0; i < points.length; i++) {
+    ret += "\t$points[i]";
+  }
+
+  ret += "];\n\nstatic const List<RouteStop> ${name}_route_stops = [\n";
+
+  for (int i = 0; i < stops.length; i++) {
+    ret += stops[i];
+  }
+
+  ret += "]\n\nstatic const Route $name = Route(\n";
+  ret += "\troute_stops: ${name}_route_stops,\n";
+  ret += "\tpath: ${name}_route_points\n";
+  ret += ");";
+
+  return ret;
+}
