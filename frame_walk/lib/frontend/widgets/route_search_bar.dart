@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import '../theme/app_theme.dart';
 class RouteSearchBar extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
@@ -14,7 +14,7 @@ class RouteSearchBar extends StatelessWidget {
         prefixIcon: const Icon(Icons.menu),
         suffixIcon: const Icon(Icons.search),
         filled: true,
-        fillColor: const Color(0xFF195B50),
+        fillColor: AppTheme.teal,
         hintStyle: const TextStyle(color: Colors.white70),
         prefixIconColor: Colors.white,
         suffixIconColor: Colors.white,
