@@ -9,6 +9,7 @@ import '../../backend/providers/route_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/route_card.dart' show toggleRouteBookmarkWithFeedback;
 import 'active_walk_page.dart';
+import '../widgets/route_stops_list.dart';
 
 class RouteInfoPage extends StatefulWidget {
   const RouteInfoPage({super.key, required this.route});
@@ -265,8 +266,7 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                                       : 'Save to Saved Walks in Activity',
                                   child: ElevatedButton(
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor:
-                                          AppTheme.lightGreen,
+                                      backgroundColor: AppTheme.lightGreen,
                                       foregroundColor:
                                           colorScheme.onSecondaryContainer,
                                       elevation: 0,
@@ -325,73 +325,11 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
 
                     const SizedBox(height: 12),
 
-                    // Expandable stops.
-                    ..._stops.asMap().entries.map((entry) {
-                      final index = entry.key;
-                      final stop = entry.value;
-
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CircleAvatar(
-                              radius: 22,
-                              backgroundColor: colorScheme.primary,
-                              child: Text(
-                                '${index + 1}',
-                                style: TextStyle(
-                                  color: colorScheme.onPrimary,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ),
-
-                            const SizedBox(width: 12),
-
-                            Expanded(
-                              child: Card(
-                                elevation: 2,
-                                color: AppTheme.lightGreen,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: ExpansionTile(
-                                  title: Text(
-                                    stop.name,
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                  childrenPadding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    0,
-                                    16,
-                                    16,
-                                  ),
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Text.rich(
-                                        TextSpan(
-                                          children: [
-                                            const TextSpan(
-                                              text: 'PROMPT: ',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            TextSpan(text: stop.prompt),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
+                    RouteStopsList<RouteStop>(
+                      stops: _stops,
+                      stopName: (stop) => stop.name,
+                      stopPrompt: (stop) => stop.prompt,
+                    ),
                   ],
                 ),
               ),

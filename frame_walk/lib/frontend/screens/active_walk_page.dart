@@ -18,6 +18,7 @@ import '../../models/mock_route_data.dart';
 import '../../models/route_stop.dart';
 import '../../models/walked_route.dart';
 import '../theme/app_theme.dart';
+import '../widgets/route_stops_list.dart';
 
 // iOS apps can't open the device-wide Location Services switch directly.
 bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
@@ -687,72 +688,15 @@ class _ActiveWalkPageState extends State<ActiveWalkPage>
                 ),
 
                 Expanded(
-                  child: ListView.separated(
+                  child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                    itemCount: stops.length,
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final stop = stops[index];
-
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          CircleAvatar(
-                            radius: 19,
-                            backgroundColor: theme.colorScheme.primary,
-                            child: Text(
-                              '${index + 1}',
-                              style: TextStyle(
-                                color: theme.colorScheme.onPrimary,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Card(
-                              elevation: 2,
-                              margin: EdgeInsets.zero,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: ExpansionTile(
-                                title: Text(
-                                  stop.stopName,
-                                  style: const TextStyle(fontSize: 14),
-                                ),
-                                trailing: const Icon(Icons.chevron_right),
-                                childrenPadding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  16,
-                                ),
-                                children: [
-                                  Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          const TextSpan(
-                                            text: 'PROMPT: ',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                          TextSpan(text: stop.prompt),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                    children: [
+                      RouteStopsList<WalkedStop>(
+                        stops: stops,
+                        stopName: (stop) => stop.stopName,
+                        stopPrompt: (stop) => stop.prompt,
+                      ),
+                    ],
                   ),
                 ),
               ],
