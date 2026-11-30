@@ -65,6 +65,7 @@ lib/
 │   │   ├── route_card.dart
 │   │   ├── route_filter_chips.dart
 │   │   ├── route_search_bar.dart
+│   │   ├── route_stops_list.dart
 │   │   └── walk_photo_thumbnail.dart
 ├── models/
 │   │   ├── location_point.dart
