@@ -5,6 +5,7 @@ import '../../backend/providers/route_provider.dart';
 import '../widgets/completed_walks_list.dart';
 import '../widgets/route_card.dart';
 import 'route_info_page.dart';
+import '../theme/app_theme.dart';
 
 class ActivityPage extends StatefulWidget {
   const ActivityPage({super.key});
@@ -34,7 +35,7 @@ class _ActivityPageState extends State<ActivityPage> {
           child: Container(
             height: 40,
             decoration: BoxDecoration(
-              color: const Color(0xFFE2E9DF),
+              color: AppTheme.lightGreen,
               borderRadius: BorderRadius.circular(24),
             ),
             child: Row(

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../backend/providers/profile_provider.dart';
 import '../../backend/services/auth_service.dart';
+import '../theme/app_theme.dart';
 
 // the account page, displaying the user's information and statistics and a button to log out
 class AccountPage extends StatelessWidget {
@@ -15,7 +16,8 @@ class AccountPage extends StatelessWidget {
     final theme = Theme.of(context); // gets the theme of this BuildContext
     final profile = context.watch<ProfileProvider>(); // only watching the provider because only need to keep up with changes, not make any
 
-    return SafeArea( // avoids OS interfaces, like the island on iphones
+    return SafeArea(
+      // avoids OS interfaces, like the island on iphones
       child: SingleChildScrollView(
         padding: EdgeInsets.zero,
         child: Column(
@@ -97,7 +99,7 @@ class AccountPage extends StatelessWidget {
       children: [
         // placeholder avatar
         CircleAvatar(
-          backgroundColor: const Color(0xFFE2E9DF), // TODO: add this light green to app theme, it's used in activty page and route filter chips too
+          backgroundColor: AppTheme.lightGreen,
           radius: 27,
           child: const Icon(Icons.person_outline, size: 32),
         ),
