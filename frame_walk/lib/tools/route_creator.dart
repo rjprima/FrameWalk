@@ -1,15 +1,71 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:xml/xml.dart';
 import 'dart:io';
+import '../models/route_stop.dart';
 
+
+// Firestore Route Schema
+//
+// routes/{route_name}: {
+//   "stops": [RouteStop, ...],
+//   "path": [{
+//     "lat": latitude,
+//     "lng": longitude,
+//   }]
+// }
 void main(List<String> arguments) async {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final f = File(arguments[0]);
   final xmlString = await f.readAsString();
-  final document = XmlDocument.parse(xmlString);
+  final kmldocument = XmlDocument.parse(xmlString);
+  final document = kmldocument.getElement("Document");
 
-  final markers = document.findElements("Placemark").toList();
-  for (int i = 0; i < markers.length-1; i++) {
+  var route_name_e = document?.getElement("name");
+  var route_name = route_name_e?.innerText;
 
+  final markers = document?.findElements("Placemark").toList();
+  List<RouteStop> stops = [];
+  for (int i = 0; i < markers!.length-1; i++) {
+    var curr_id;
+    var curr_name;
+    var curr_prompt;
+    List<String> desc = markers[i].getElement("description")!.innerText.split(";;");
+    List<String> coords = markers[i].getElement("coordinates")!.innerText.split(",");
+    curr_name = desc[0];
+    curr_id = desc[1];
+    if (desc.length == 3) {
+      curr_prompt = desc[2];
+    }
+    else {
+      curr_prompt = "";
+    }
+    stops.add(RouteStop(
+      id: curr_id,
+      name: curr_name,
+      prompt: curr_prompt,
+      longitude: double.parse(coords[0]),
+      latitude: double.parse(coords[1]),
+    ));
   }
+
+  List<String> raw_path = markers.last.innerText
+    .split('\n')
+    .map((line) => line.trim())
+    .where((line) => line.isNotEmpty)
+    .toList();
+  List<Map<String, double>> path = [];
+  for (int i = 0; i < raw_path.length; i++) {
+    List<String> temp = raw_path[i].split(',');
+    path.add({
+      "lng": double.parse(temp[0]),
+      "lat": double.parse(temp[1]),
+    });
+  }
+
+  await _firestore.collection("routes").doc(route_name).set({
+    "stops": stops,
+    "path": path,
+  });
 }
 
 String CreateStopString(String id, String name, String prompt, double lat, double lng) {

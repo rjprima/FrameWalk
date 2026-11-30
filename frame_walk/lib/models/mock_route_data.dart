@@ -9,7 +9,7 @@ class MockRouteData {
   // Default map center (UW campus).
   static const LatLng uwCampus = LatLng(47.6553, -122.3035);
 
-  static const List<LatLng> route1points = [
+  /*static const List<LatLng> route1points = [
     LatLng(47.6569804,-122.3068372),
     LatLng(47.6570256,-122.3070459),
     LatLng(47.6568477,-122.3072495),
@@ -72,7 +72,7 @@ class MockRouteData {
   static const Route route1 = Route(
     route_stops: route1stops,
     path: route1points
-  );
+  );*/
 
   // RED SQUARE WALK
   static const List<RouteStop> redSquareStops = [
@@ -400,12 +400,12 @@ class MockRouteData {
     ),
   ];
 
-  // GET STOPS FOR A ROUTE List<RouteStop>
-  static Route getStops(String routeId) {
+  // GET STOPS FOR A ROUTE
+  static List<RouteStop> getStops(String routeId) {
     switch (routeId) {
       case '1':
-        return route1;
-        /*return redSquareStops;
+        //return route1;
+        return redSquareStops;
       case '2':
         return uwNatureStops;
       case '3':
@@ -415,9 +415,9 @@ class MockRouteData {
       case 'map-quad':
         return quadLoopStops;
       case 'map-drumheller':
-        return drumhellerLoopStops;*/
+        return drumhellerLoopStops;
       default:
-        return route1;
+        return [];
     }
   }
 
