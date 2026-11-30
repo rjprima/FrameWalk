@@ -1,7 +1,11 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:xml/xml.dart';
 import 'dart:io';
-import '../models/route_stop.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/widgets.dart';
+import 'package:frame_walk/firebase_options.dart';
+import 'package:frame_walk/models/route_stop.dart';
+import 'package:xml/xml.dart';
 
 
 // Firestore Route Schema
@@ -13,12 +17,15 @@ import '../models/route_stop.dart';
 //     "lng": longitude,
 //   }]
 // }
-void main(List<String> arguments) async {
+Future<void> main(List<String> arguments) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
   final f = File(arguments[0]);
   final xmlString = await f.readAsString();
   final kmldocument = XmlDocument.parse(xmlString);
-  final document = kmldocument.getElement("Document");
+  final document = kmldocument.rootElement.getElement("Document");
 
   var route_name_e = document?.getElement("name");
   var route_name = route_name_e?.innerText;
@@ -30,7 +37,7 @@ void main(List<String> arguments) async {
     var curr_name;
     var curr_prompt;
     List<String> desc = markers[i].getElement("description")!.innerText.split(";;");
-    List<String> coords = markers[i].getElement("coordinates")!.innerText.split(",");
+    List<String> coords = markers[i].getElement("Point")!.getElement("coordinates")!.innerText.split(",");
     curr_name = desc[0];
     curr_id = desc[1];
     if (desc.length == 3) {
@@ -48,7 +55,9 @@ void main(List<String> arguments) async {
     ));
   }
 
-  List<String> raw_path = markers.last.innerText
+  List<String> raw_path = document!
+    .findAllElements("LineString").toList()[0]
+    .getElement("coordinates")!.innerText
     .split('\n')
     .map((line) => line.trim())
     .where((line) => line.isNotEmpty)
@@ -63,9 +72,11 @@ void main(List<String> arguments) async {
   }
 
   await _firestore.collection("routes").doc(route_name).set({
-    "stops": stops,
+    "stops": stops.map((s) => s.toMap()).toList(),
     "path": path,
   });
+
+  exit(0);
 }
 
 String CreateStopString(String id, String name, String prompt, double lat, double lng) {
