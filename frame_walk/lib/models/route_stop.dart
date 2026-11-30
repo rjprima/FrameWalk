@@ -38,12 +38,12 @@ class RouteStop {
 }
 
 //separates routes from points for more accurate routes
-class Route {
+class RouteObj {
   final String id;
   final List<RouteStop> route_stops;
   final List<LatLng> path;
 
-  const Route({
+  const RouteObj({
     required this.id,
     required this.route_stops,
     required this.path,
