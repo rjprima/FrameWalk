@@ -8,6 +8,7 @@ class RouteInterface {
   RouteInterface({FirebaseFirestore? firestore})
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
+  // returns a RouteObj (see route_stop.dart) by name/ID which are currently identical
   Future<RouteObj?> getRoute(String name) async {
     final routeSnapshot = await _firestore.collection('routes').doc(name).get();
     if (routeSnapshot.data() == null) {
@@ -24,6 +25,7 @@ class RouteInterface {
     );
   }
 
+  // returns all Routes in the form of a list of RouteObjs (see route_stop.dart)
   Future<List<RouteObj>> getAllRoutes() async {
     List<RouteObj> ret = [];
 
@@ -43,6 +45,7 @@ class RouteInterface {
     return ret;
   }
 
+  //returns the names/IDs (currently identical) of all routes
   Future<List<String>> getRouteNames() async {
     List<String> names = [];
 

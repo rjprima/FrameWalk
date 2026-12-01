@@ -37,7 +37,7 @@ class RouteStop {
   );
 }
 
-//separates routes from points for more accurate routes
+//separates routeStops from points for more accurate routes
 class RouteObj {
   final String id;
   final List<RouteStop> routeStops;
