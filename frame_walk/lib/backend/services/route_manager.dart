@@ -1,7 +1,5 @@
-// FrameWalk - Route Manager
-// Stores route definitions and provides basic route operations.
-// A Provider can wrap RouteManager to notify the UI about bookmark changes.
 
+// Represents a route using information about the route and a list of stop IDs
 class WalkingRoute {
   final String id;
   final String name;
@@ -53,6 +51,7 @@ class WalkingRoute {
   }
 }
 
+// Stores route definitions and provides basic route operations, including bookmarking, searching, and filtering
 class RouteManager {
   final Map<String, WalkingRoute> _routes = {};
 
@@ -88,8 +87,8 @@ class RouteManager {
     return true;
   }
 
-  // Bookmark changes are stored in the route model. A UI Provider should
-  // call this and notifyListeners() so all screens refresh together.
+  // Bookmark changes are stored in the route model. route_provider.dart
+  // calls this and notifyListeners() so all screens refresh together.
   bool setBookmarked(String routeId, bool bookmarked) {
     final route = getRoute(routeId);
     if (route == null) return false;
