@@ -40,6 +40,8 @@ as stated above input must be in a specific format. To generate a new route .kml
 
 8. Click on each marker and add a description in the following format (without quotations): "stop_name;;stop_id;;prompt". the prompt part can be omitted and will be replaced with the empty string should it be desired to choose at runtime. specifically use ;; as a delimiter as shown. spaces are fine, but do not add as starting or trailing.
 
-9. Last formation step, select your Line element. There will be dots at halfway points between each marker. Drag these to create a navigateable path for your route. The order in which you create these parts does not matter.
+9. Select your Line element. There will be dots at halfway points between each marker. Drag these to create a navigateable path for your route. The order in which you create these parts does not matter.
 
-10. Finally, click the 3 dots next to the only layer you created and click "Export to KML/KMZ". Then check the last box to export as .kml and click download. You should now have a fully formed well defined input route!
+10. In the description of your Line element, using the previous delimiter of ";;", provide a list of tags you wish for this route to have
+
+11. Finally, click the 3 dots next to the only layer you created and click "Export to KML/KMZ". Then check the last box to export as .kml and click download. You should now have a fully formed well defined input route!

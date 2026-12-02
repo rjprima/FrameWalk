@@ -76,7 +76,7 @@ Future<void> main(List<String> arguments) async {
     });
   }
 
-  List<String> tags = document!
+  List<String> tags = document
     .findAllElements("LineString").toList()[0]
     .parent!.innerText
     .split(";;");
