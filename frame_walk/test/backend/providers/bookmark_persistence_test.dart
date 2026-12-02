@@ -10,6 +10,8 @@ class MemoryBookmarkStore implements BookmarkStore {
   @override
   Future<void> write(String uid, List<String> ids) async =>
       data[uid] = List.of(ids);
+  @override
+  Future<void> clear(String uid) async => data.remove(uid);
 }
 
 RouteProvider newProvider(BookmarkStore store) =>

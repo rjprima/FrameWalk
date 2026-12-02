@@ -1,11 +1,22 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frame_walk/backend/services/auth_service.dart';
+import 'package:frame_walk/backend/services/photo_storage.dart';
+import 'package:frame_walk/backend/services/walk_photo_service.dart';
+import 'package:frame_walk/backend/services/walk_repository.dart';
 import 'package:frame_walk/models/user_account.dart';
 import 'package:mock_exceptions/mock_exceptions.dart';
+
+import '../../fakes/account_fixtures.dart';
+import '../../fakes/failing_firestore.dart';
+import '../../fakes/fake_bookmark_store.dart';
+import '../../fakes/fake_deletable_user.dart';
+import '../../fakes/fake_photo_storage.dart';
 
 void main() {
   late MockFirebaseAuth auth;
@@ -480,6 +491,317 @@ void main() {
 
     expect(auth.currentUser, isNull);
   });
+
+  // With fakes; the rules and real SDKs are covered by rules_test/ and
+  // integration_test/account_rules_emulator_test.dart.
+  group('deleteAccount', () {
+    const password = 'password123';
+    late FailingBatchFirestore db;
+    late FakePhotoStorage storage;
+    late FakeBookmarkStore bookmarks;
+    late FakeDeletableUser user;
+    late MockFirebaseAuth userAuth;
+    late AuthService accounts;
+    late SeededAccount alice;
+    late SeededAccount bob;
+
+    AuthService accountsWith(PhotoStorage photoStorage) {
+      final walks = WalkRepository(firestore: db);
+      return AuthService(
+        auth: userAuth,
+        firestore: db,
+        walkRepository: walks,
+        photoService: WalkPhotoService(
+          auth: userAuth,
+          firestore: db,
+          storage: photoStorage,
+          walkRepository: walks,
+        ),
+        bookmarkStore: bookmarks,
+      );
+    }
+
+    setUp(() async {
+      db = FailingBatchFirestore();
+      storage = FakePhotoStorage();
+      bookmarks = FakeBookmarkStore()
+        ..data['alice'] = ['red']
+        ..data['bob'] = ['blue'];
+      user = FakeDeletableUser(uid: 'alice', email: 'alice@example.com');
+      userAuth = MockFirebaseAuth(signedIn: true, mockUser: user);
+      accounts = accountsWith(storage);
+      alice = await seedAccountData(
+        db,
+        storage,
+        uid: 'alice',
+        username: 'Alice_W',
+      );
+      bob = await seedAccountData(db, storage, uid: 'bob', username: 'bob');
+      // A shared route definition and its image.
+      await db.collection('routes').doc('red').set({'name': 'Red'});
+      await db.doc('routes/red/stops/red_1').set({'name': 'Red Square'});
+      storage.files['routes/red/cover.jpg'] = storage.files.values.first;
+    });
+
+    Future<bool> exists(String path) async => (await db.doc(path).get()).exists;
+
+    Future<void> expectAliceUntouched() async {
+      expect(
+        await accountDocuments(db, alice),
+        hasLength(SeededAccount.documentCount),
+      );
+      expect(await exists('usernames/alice_w'), isTrue);
+      expect(
+        accountFiles(storage, 'alice'),
+        hasLength(SeededAccount.fileCount),
+      );
+      expect(bookmarks.data['alice'], ['red']);
+      expect(user.wasDeleted, isFalse);
+      expect(userAuth.currentUser, isNotNull);
+    }
+
+    Future<void> expectAliceGone() async {
+      expect(await accountDocuments(db, alice), isEmpty);
+      expect(await exists('usernames/alice_w'), isFalse);
+      expect(accountFiles(storage, 'alice'), isEmpty);
+      expect(bookmarks.data.containsKey('alice'), isFalse);
+      expect(user.wasDeleted, isTrue);
+      expect(userAuth.currentUser, isNull);
+    }
+
+    Future<void> expectOthersUntouched() async {
+      expect(
+        await accountDocuments(db, bob),
+        hasLength(SeededAccount.documentCount),
+      );
+      expect(await exists('usernames/bob'), isTrue);
+      expect(accountFiles(storage, 'bob'), hasLength(SeededAccount.fileCount));
+      expect(bookmarks.data['bob'], ['blue']);
+      expect(await exists('routes/red'), isTrue);
+      expect(await exists('routes/red/stops/red_1'), isTrue);
+      expect(storage.files.containsKey('routes/red/cover.jpg'), isTrue);
+    }
+
+    Matcher deletionFailure({bool dataDeleted = false, String? saying}) =>
+        throwsA(
+          isA<AccountDeletionFailure>()
+              .having((f) => f.dataDeleted, 'dataDeleted', dataDeleted)
+              .having((f) => f.message, 'message', contains(saying ?? '')),
+        );
+
+    test('removes the sign-in, account, username, walks with their nested '
+        'data, photos, and bookmarks', () async {
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+    });
+
+    test('removes image files that have no metadata', () async {
+      await accounts.deleteAccount(currentPassword: password);
+      expect(storage.files.containsKey(alice.orphanPath), isFalse);
+    });
+
+    test("leaves other users' data and shared routes alone", () async {
+      await accounts.deleteAccount(currentPassword: password);
+      await expectOthersUntouched();
+      expect(
+        storage.deleteCalls.where((path) => !path.startsWith('users/alice/')),
+        isEmpty,
+      );
+    });
+
+    test('the released username can be taken by a new account', () async {
+      await accounts.deleteAccount(currentPassword: password);
+
+      final newcomer = AuthService(auth: MockFirebaseAuth(), firestore: db);
+      await newcomer.createAccount(
+        email: 'carol@example.com',
+        username: 'ALICE_w',
+        password: 'password456',
+      );
+      final reservation = await db.doc('usernames/alice_w').get();
+      expect(reservation.data()!['uid'], isNot('alice'));
+    });
+
+    test('a wrong password stops it before anything is deleted', () async {
+      await expectLater(
+        accounts.deleteAccount(currentPassword: 'not-my-password'),
+        failsWith('Your current password is incorrect.'),
+      );
+      await expectAliceUntouched();
+      expect(
+        (await db.doc('users/alice').get()).data(),
+        isNot(contains('deletionRequestedAt')),
+      );
+    });
+
+    test(
+      'a network error while confirming the password deletes nothing',
+      () async {
+        user.reauthErrorCode = 'network-request-failed';
+        await expectLater(
+          accounts.deleteAccount(currentPassword: password),
+          failsWith('Please check your internet connection and try again.'),
+        );
+        await expectAliceUntouched();
+      },
+    );
+
+    test('signed out: nothing happens', () async {
+      await userAuth.signOut();
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        failsWith('Please log in again.'),
+      );
+      expect(await accountDocuments(db, alice), isNotEmpty);
+    });
+
+    test('two requests at once run one deletion', () async {
+      user.hold = Completer<void>();
+      final first = accounts.deleteAccount(currentPassword: password);
+      final second = accounts.deleteAccount(currentPassword: password);
+      user.hold!.complete();
+      await Future.wait([first, second]);
+
+      expect(user.reauthCount, 1);
+      expect(user.deleteCount, 1);
+      await expectAliceGone();
+    });
+
+    test('a photo that cannot be deleted stops it before the sign-in goes; '
+        'trying again finishes', () async {
+      storage.failDeletes.add(alice.photoPaths.last);
+
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        deletionFailure(saying: 'try again'),
+      );
+      // Still signed in, still marked, and the photo whose file remains
+      // keeps its metadata, so the retry finds it.
+      expect(user.wasDeleted, isFalse);
+      expect(userAuth.currentUser, isNotNull);
+      expect(
+        (await db.doc('users/alice').get()).data()!['deletionRequestedAt'],
+        isNotNull,
+      );
+      expect(storage.files.containsKey(alice.photoPaths.last), isTrue);
+      final photoId = alice.photoPaths.last.split('/').last;
+      expect(
+        await exists('users/alice/walks/${alice.walkIds[1]}/photos/$photoId'),
+        isTrue,
+      );
+
+      storage.failDeletes.clear();
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+      await expectOthersUntouched();
+    });
+
+    test('a Firestore failure stops it; trying again finishes', () async {
+      db.failBatchCommits = 1;
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        deletionFailure(saying: 'internet connection'),
+      );
+      expect(user.wasDeleted, isFalse);
+      expect(await exists('users/alice'), isTrue);
+
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+    });
+
+    test('a folder that cannot be listed stops it', () async {
+      storage.failLists.add(
+        'users/alice/walkedRoutes/${alice.walkIds.first}/photos',
+      );
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        deletionFailure(),
+      );
+      expect(user.wasDeleted, isFalse);
+      expect(storage.files.containsKey(alice.orphanPath), isTrue);
+    });
+
+    test('rules that refuse it (e.g. not deployed yet) are explained, and '
+        'nothing is deleted', () async {
+      whenCalling(Invocation.method(#update, null))
+          .on(db.doc('users/alice'))
+          .thenThrow(
+            FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            ),
+          );
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        deletionFailure(saying: 'not allowed'),
+      );
+      await expectAliceUntouched();
+    });
+
+    test(
+      'Storage refusing a deletion stops it before the sign-in goes',
+      () async {
+        final denying = _DenyingStorage(storage);
+        await expectLater(
+          accountsWith(denying).deleteAccount(currentPassword: password),
+          deletionFailure(saying: 'try again'),
+        );
+        expect(user.wasDeleted, isFalse);
+        expect(await exists('users/alice'), isTrue);
+      },
+    );
+
+    test('bookmarks that cannot be cleared keep the sign-in; trying again '
+        'finishes', () async {
+      bookmarks.failClear = true;
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        deletionFailure(),
+      );
+      expect(user.wasDeleted, isFalse);
+
+      bookmarks.failClear = false;
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+    });
+
+    test('requires-recent-login at the last step: the data is gone, and '
+        'trying again removes the sign-in', () async {
+      user.deleteErrorCode = 'requires-recent-login';
+
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        deletionFailure(dataDeleted: true, saying: 'log in again'),
+      );
+      expect(await accountDocuments(db, alice), isEmpty);
+      expect(accountFiles(storage, 'alice'), isEmpty);
+      expect(user.wasDeleted, isFalse);
+
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+    });
+
+    test('a deletion stopped after the account record resumes', () async {
+      // As if an earlier attempt deleted the account record and username,
+      // then stopped before the walks and the sign-in.
+      await db.doc('users/alice').delete();
+      await db.doc('usernames/alice_w').delete();
+
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+    });
+  });
+}
+
+// Refuses every Storage deletion, as the rules do for someone else's file.
+class _DenyingStorage extends FakePhotoStorage {
+  _DenyingStorage(FakePhotoStorage original) {
+    files.addAll(original.files);
+  }
+
+  @override
+  Future<void> delete(String path) async =>
+      throw const PhotoStorageException('unauthorized', 'denied');
 }
 
 // MockUser.delete does nothing and MockFirebaseAuth creates its own user during

@@ -6,12 +6,17 @@ class UserAccount {
   final int routesCompleted;
   final int photosTaken;
 
+  // True when the user started deleting their account and it didn't finish
+  // (users/{uid}.deletionRequestedAt is set; see AuthService.deleteAccount).
+  final bool deletionRequested;
+
   const UserAccount({
     required this.uid,
     required this.username,
     required this.email,
     this.routesCompleted = 0,
     this.photosTaken = 0,
+    this.deletionRequested = false,
   });
 
   UserAccount copyWith({String? email, int? photosTaken}) => UserAccount(
@@ -20,8 +25,10 @@ class UserAccount {
     email: email ?? this.email,
     routesCompleted: routesCompleted,
     photosTaken: photosTaken ?? this.photosTaken,
+    deletionRequested: deletionRequested,
   );
 
+  // Leaves out deletionRequested, which only AuthService.deleteAccount sets.
   Map<String, dynamic> toMap() {
     return {
       'username': username,
@@ -40,6 +47,7 @@ class UserAccount {
       email: map['email'] as String? ?? '',
       routesCompleted: (map['routesCompleted'] as num?)?.toInt() ?? 0,
       photosTaken: (map['photosTaken'] as num?)?.toInt() ?? 0,
+      deletionRequested: map['deletionRequestedAt'] != null,
     );
   }
 }

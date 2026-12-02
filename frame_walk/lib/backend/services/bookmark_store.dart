@@ -5,6 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 abstract class BookmarkStore {
   Future<List<String>> read(String userId);
   Future<void> write(String userId, List<String> routeIds);
+
+  // Forgets this account's bookmarks on this device (account deletion).
+  Future<void> clear(String userId);
 }
 
 class SharedPreferencesBookmarkStore implements BookmarkStore {
@@ -21,5 +24,11 @@ class SharedPreferencesBookmarkStore implements BookmarkStore {
     final prefs = await SharedPreferences.getInstance();
     final saved = await prefs.setStringList(_key(userId), routeIds);
     if (!saved) throw StateError('Could not save route bookmarks locally');
+  }
+
+  @override
+  Future<void> clear(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key(userId));
   }
 }

@@ -492,6 +492,83 @@ class WalkPhotoService {
     result.throwIfIncomplete();
   }
 
+  // ------------------------------------------------------- account deletion
+
+  // Removes every photo of one of the signed-in user's walks, files and
+  // metadata, for AuthService.deleteAccount. Unlike a deletion in
+  // saveChanges:
+  //   - the files go first, and a photo's metadata is only deleted once its
+  //     file is gone, so a retry still finds every file that's left;
+  //   - files with no metadata (e.g. left by an earlier save that couldn't
+  //     remove them) are found by listing the walk's folder;
+  //   - any file that can't be deleted makes it throw, rather than being
+  //     reported and left behind;
+  //   - it works on active walks too, and leaves photosTaken alone, since the
+  //     whole account is going.
+  // Safe to repeat. Throws PhotoFailure (deleteFailed, with the Firebase
+  // error as its cause).
+  Future<void> deleteAllPhotos(String walkedRouteId) async {
+    final uid = _requireUid();
+    if (!_isValidId(walkedRouteId)) {
+      throw const PhotoFailure(PhotoErrorCode.walkNotFound, 'Walk not found');
+    }
+    final folder = 'users/$uid/walkedRoutes/$walkedRouteId/photos';
+    final List<DocumentReference> records;
+    final List<String> listed;
+    try {
+      final snapshot = await _photos(uid, walkedRouteId).get();
+      records = [for (final doc in snapshot.docs) doc.reference];
+      listed = await _storage.list(folder);
+    } on FirebaseException catch (error) {
+      throw _deleteFailure(error);
+    } on PhotoStorageException catch (error) {
+      throw _deleteFailure(error);
+    }
+
+    // Paths are rebuilt from IDs, never read from the stored records.
+    final paths = <String>{
+      for (final record in records)
+        storagePathFor(uid, walkedRouteId, record.id),
+      for (final path in listed)
+        if (path.startsWith('$folder/')) path,
+    }.toList();
+    var failed = 0;
+    for (var start = 0; start < paths.length; start += _parallelDeletes) {
+      final end = min(start + _parallelDeletes, paths.length);
+      final results = await Future.wait(
+        paths.sublist(start, end).map(_deleteFile),
+      );
+      failed += results.where((gone) => !gone).length;
+    }
+    if (failed > 0) {
+      throw PhotoFailure(
+        PhotoErrorCode.deleteFailed,
+        'Could not delete $failed photo${failed == 1 ? '' : 's'}',
+      );
+    }
+
+    try {
+      for (var start = 0; start < records.length; start += maxChangesPerSave) {
+        final batch = _firestore.batch();
+        for (final record in records.skip(start).take(maxChangesPerSave)) {
+          batch.delete(record);
+        }
+        await batch.commit();
+      }
+    } on FirebaseException catch (error) {
+      throw _deleteFailure(error);
+    }
+  }
+
+  // Files deleted at once by deleteAllPhotos.
+  static const int _parallelDeletes = 8;
+
+  PhotoFailure _deleteFailure(Object error) => PhotoFailure(
+    PhotoErrorCode.deleteFailed,
+    'Could not delete photos',
+    cause: error,
+  );
+
   // ---------------------------------------------------------------- helpers
 
   CollectionReference<Map<String, dynamic>> _photos(
@@ -700,6 +777,8 @@ enum PhotoErrorCode {
   tooManyChanges,
   uploadFailed,
   databaseFailed,
+  // deleteAllPhotos couldn't finish.
+  deleteFailed,
   downloadFailed,
 }
 

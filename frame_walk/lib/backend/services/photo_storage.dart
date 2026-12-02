@@ -31,6 +31,11 @@ abstract class PhotoStorage {
   // Throws a PhotoStorageException with notFound set if [path] doesn't exist.
   Future<void> delete(String path);
 
+  // The full paths of the files directly in [folder] (not in subfolders);
+  // empty if there are none. Account deletion uses it to find files that
+  // have no metadata.
+  Future<List<String>> list(String folder);
+
   // Reads the file through the signed-in user's credentials, so security
   // rules are checked on every read.
   Future<Uint8List> download(String path, {required int maxSizeBytes});
@@ -81,6 +86,12 @@ class FirebasePhotoStorage implements PhotoStorage {
 
   @override
   Future<void> delete(String path) => _guard(() => _storage.ref(path).delete());
+
+  @override
+  Future<List<String>> list(String folder) async {
+    final result = await _guard(() => _storage.ref(folder).listAll());
+    return [for (final item in result.items) item.fullPath];
+  }
 
   @override
   Future<Uint8List> download(String path, {required int maxSizeBytes}) async {

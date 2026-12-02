@@ -3,11 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../../backend/providers/profile_provider.dart';
 import '../../backend/services/auth_service.dart';
+import '../widgets/delete_account_dialog.dart';
 
-// Lets the signed-in user change their email or password through
-// ProfileProvider. Both need the current password, which Firebase requires
-// before changing sign-in details. Passwords are only held in the text fields
-// and are cleared once used.
+// Lets the signed-in user change their email or password, or delete their
+// account, through ProfileProvider. Each needs the current password, which
+// Firebase requires before changing sign-in details. Passwords are only held
+// in the text fields and are cleared once used.
 class EditAccountPage extends StatefulWidget {
   const EditAccountPage({
     super.key,
@@ -301,9 +302,8 @@ class _EditAccountPageState extends State<EditAccountPage> {
                       label: 'New password',
                       controller: _passwordController,
                       obscure: _obscurePassword,
-                      onToggle: () => setState(
-                        () => _obscurePassword = !_obscurePassword,
-                      ),
+                      onToggle: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
                       helperText: 'Use at least 8 characters.',
                       validator: (value) {
                         if (value == null || value.length < 8) {
@@ -342,6 +342,39 @@ class _EditAccountPageState extends State<EditAccountPage> {
                       ),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 24),
+              // Set apart from the changes above: outlined in the error color.
+              // The password is asked for in the dialog it opens.
+              Text('Delete account', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(
+                'Permanently delete your account, photos, and walking history.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                    side: BorderSide(color: theme.colorScheme.error),
+                    minimumSize: const Size(double.infinity, 55),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  onPressed: _isBusy
+                      ? null
+                      : () => deleteAccountWithConfirmation(context),
+                  icon: const Icon(Icons.delete_forever_outlined, size: 18),
+                  label: const Text(
+                    'Delete Account',
+                    style: TextStyle(fontSize: 16),
+                  ),
                 ),
               ),
             ],

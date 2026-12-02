@@ -3,6 +3,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/user_account.dart';
+import 'bookmark_store.dart';
+import 'photo_storage.dart';
+import 'walk_photo_service.dart';
+import 'walk_repository.dart';
 
 // An authentication error with a message that is safe to show to the user.
 class AuthFailure implements Exception {
@@ -14,14 +18,50 @@ class AuthFailure implements Exception {
   String toString() => 'AuthFailure: $message';
 }
 
-// Handles creating accounts, logging in, and logging out.
+// Account deletion failed after the password was accepted. [dataDeleted] is
+// true when all FrameWalk data is already gone and only the sign-in remains,
+// so trying again just finishes the job.
+class AccountDeletionFailure extends AuthFailure {
+  final bool dataDeleted;
+
+  const AccountDeletionFailure(super.message, {this.dataDeleted = false});
+}
+
+// Handles creating accounts, logging in and out, changing the email and
+// password, and deleting accounts.
 class AuthService {
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
 
-  AuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _firestore = firestore ?? FirebaseFirestore.instance;
+  // Only account deletion uses these. The defaults are created when first
+  // needed, so making an AuthService needs no Firebase Storage or
+  // SharedPreferences (tests pass fakes).
+  final WalkRepository? _walkRepositoryOverride;
+  final WalkPhotoService? _photoServiceOverride;
+  final BookmarkStore? _bookmarkStoreOverride;
+  late final WalkRepository _walks =
+      _walkRepositoryOverride ?? WalkRepository(firestore: _firestore);
+  late final WalkPhotoService _photos =
+      _photoServiceOverride ??
+      WalkPhotoService(
+        auth: _auth,
+        firestore: _firestore,
+        walkRepository: _walks,
+      );
+  late final BookmarkStore _bookmarks =
+      _bookmarkStoreOverride ?? SharedPreferencesBookmarkStore();
+
+  AuthService({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+    WalkRepository? walkRepository,
+    WalkPhotoService? photoService,
+    BookmarkStore? bookmarkStore,
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _firestore = firestore ?? FirebaseFirestore.instance,
+       _walkRepositoryOverride = walkRepository,
+       _photoServiceOverride = photoService,
+       _bookmarkStoreOverride = bookmarkStore;
 
   // Emits the signed-in user, or null when nobody is signed in.
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -172,6 +212,154 @@ class AuthService {
   }
 
   static const _syncWriteTimeout = Duration(seconds: 10);
+
+  // ------------------------------------------------------ account deletion
+
+  // Permanently deletes the signed-in user's account and everything FrameWalk
+  // stores for them:
+  //
+  //   Storage    users/{uid}/walkedRoutes/{walkId}/photos/*   image files
+  //   Firestore  users/{uid}/walks/{walkId}/photos/*          photo metadata
+  //              users/{uid}/walks/{walkId}/locationPoints/*  GPS history
+  //              users/{uid}/walks/{walkId}                   walks (WalkedRoutes)
+  //              users/{uid}, usernames/{name}                account, username
+  //   Device     bookmarks (BookmarkStore)
+  //   Auth       the Firebase Auth user
+  //
+  // Shared routes and their stops (WalkingRoutes, RouteStops) and other users'
+  // data are never touched: every path is built from the signed-in user's own
+  // ID, and the rules refuse anything else.
+  //
+  // It runs on the device with the user's own sign-in. Everything above is
+  // the user's own and the rules let them delete only that, so no trusted
+  // backend (and no privileged credential) is needed.
+  //
+  // Order, and why:
+  //   1. Confirm the password. Firebase requires a recent sign-in to delete
+  //      the user, and a wrong password must stop this before anything is
+  //      deleted.
+  //   2. Mark users/{uid} (deletionRequestedAt). firestore.rules only allows
+  //      deleting completed walks, the account and its username once it's
+  //      marked, and the Account page shows an unfinished deletion from it.
+  //   3. For each walk: its photos (files, then metadata; WalkPhotoService),
+  //      then its GPS history and the walk itself (WalkRepository).
+  //   4. users/{uid} and usernames/{name} together, in one batch.
+  //   5. This device's bookmarks.
+  //   6. The Firebase Auth user, last, because every step above needs the
+  //      user signed in.
+  //
+  // Every step skips what's already gone, so after a failure the user tries
+  // again and it resumes where it stopped. Success is only reported once all
+  // of it succeeded. The password goes straight to Firebase Auth; it's never
+  // stored or logged. A second call while one is running joins it.
+  //
+  // Throws AuthFailure (wrong password, signed out) or AccountDeletionFailure.
+  Future<void> deleteAccount({required String currentPassword}) {
+    return _deletion ??= _deleteAccount(currentPassword)
+        .whenComplete(() => _deletion = null);
+  }
+
+  Future<void>? _deletion;
+
+  Future<void> _deleteAccount(String currentPassword) async {
+    // 1.
+    final user = await _reauthenticate(currentPassword);
+    final uid = user.uid;
+
+    try {
+      // 2.
+      final hasAccount = await _markForDeletion(uid);
+      // 3.
+      for (final walkId in await _walks.fetchAllWalkIds(uid)) {
+        await _photos.deleteAllPhotos(walkId);
+        await _walks.deleteWalkById(uid, walkId);
+      }
+      // 4.
+      if (hasAccount) await _deleteAccountRecords(uid);
+      // 5.
+      await _bookmarks.clear(uid);
+    } catch (error) {
+      throw AccountDeletionFailure(_messageForDeletionError(error));
+    }
+
+    // 6. Firebase signs the user out as it deletes them.
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (error) {
+      throw AccountDeletionFailure(
+        'Your FrameWalk data was deleted, but your sign-in could not be '
+        'removed. ${_messageForAccountChangeError(error)}',
+        dataDeleted: true,
+      );
+    }
+    try {
+      await _auth.signOut();
+    } catch (_) {}
+  }
+
+  // Adds the deletion marker to users/{uid} unless it's there already.
+  // Returns false if there's no account document, which means an earlier
+  // attempt already deleted it.
+  Future<bool> _markForDeletion(String uid) async {
+    final account = _firestore.collection('users').doc(uid);
+    final snapshot = await account.get();
+    if (!snapshot.exists) return false;
+    if (snapshot.data()?['deletionRequestedAt'] == null) {
+      await account.update({
+        'deletionRequestedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    return true;
+  }
+
+  // Deletes users/{uid} and releases its username in one batch, so the name
+  // is never free while the account exists. Only a reservation that names
+  // [uid] is released.
+  Future<void> _deleteAccountRecords(String uid) async {
+    final account = _firestore.collection('users').doc(uid);
+    final snapshot = await account.get();
+    if (!snapshot.exists) return;
+    final batch = _firestore.batch();
+    final username = snapshot.data()?['username'];
+    if (username is String && username.isNotEmpty) {
+      final reservation = _firestore
+          .collection('usernames')
+          .doc(username.toLowerCase());
+      if ((await reservation.get()).data()?['uid'] == uid) {
+        batch.delete(reservation);
+      }
+    }
+    batch.delete(account);
+    await batch.commit();
+  }
+
+  // Never includes the error's own text, which could contain user data.
+  String _messageForDeletionError(Object error) {
+    var cause = error;
+    if (cause is PhotoFailure && cause.cause != null) cause = cause.cause!;
+    final code = switch (cause) {
+      FirebaseException(:final code) => code,
+      PhotoStorageException(:final code) => code,
+      _ => '',
+    };
+    const unfinished =
+        'Your account was not fully deleted, and some of your data may '
+        'already be gone. Please try again to finish.';
+    switch (code) {
+      case 'unavailable':
+      case 'deadline-exceeded':
+      case 'network-request-failed':
+      case 'retry-limit-exceeded':
+        return 'Please check your internet connection. $unfinished';
+      case 'permission-denied':
+      case 'unauthorized':
+      case 'unauthenticated':
+        return 'FrameWalk was not allowed to delete some of your data. '
+            '$unfinished';
+      default:
+        return unfinished;
+    }
+  }
 
   // Runs [action]. If Firebase says the session has ended, signs out and
   // throws AuthFailure; other errors are passed on.
