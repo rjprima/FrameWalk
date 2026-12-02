@@ -14,11 +14,11 @@ import '../../backend/services/stop_notification_service.dart';
 import '../../backend/services/walk_repository.dart';
 import '../../backend/services/walk_tracking_service.dart';
 import '../../models/location_point.dart';
-import '../../models/mock_route_data.dart';
 import '../../models/route_stop.dart';
 import '../../models/walked_route.dart';
 import '../theme/app_theme.dart';
 import '../widgets/route_stops_list.dart';
+import '../../backend/providers/route_provider.dart';
 
 // iOS apps can't open the device-wide Location Services switch directly.
 bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
@@ -211,12 +211,19 @@ class _ActiveWalkPageState extends State<ActiveWalkPage>
   }
 
   // The route line for a resumed walk, which only knows its routeId.
-  // TODO: replace MockRouteData with real geometry lookups, as in
-  // RouteInfoPage, which opens new walks.
   List<GeoCoordinate> _loadRoutePath(String routeId) {
-    final points = MockRouteData.getRoutePoints(routeId);
-    if (mounted) setState(() => _routePoints = points);
-    return points.map((p) => GeoCoordinate(p.latitude, p.longitude)).toList();
+    final provider = context.read<RouteProvider>();
+    final route = provider.byId(routeId);
+
+    final points = route?.path ?? [];
+
+    if (mounted) {
+      setState(() => _routePoints = points);
+    }
+
+    return points
+        .map((point) => GeoCoordinate(point.latitude, point.longitude))
+        .toList();
   }
 
   // Displays a notification when the user approaches or reaches a stop.
