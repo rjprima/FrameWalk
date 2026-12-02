@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../backend/providers/profile_provider.dart';
 import '../screens/home_page.dart';
 import '../screens/map_page.dart';
 import '../screens/activity_page.dart';
@@ -36,6 +38,11 @@ class _BottomNavState extends State<BottomNav> {
             setState(() {
               _currentTabIndex = index;
             });
+            // Shows account changes made outside FrameWalk, such as an email
+            // change confirmed from another device.
+            if (_pages[index] is AccountPage) {
+              context.read<ProfileProvider?>()?.refresh();
+            }
           },
           destinations: const [
             NavigationDestination(
