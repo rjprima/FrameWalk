@@ -24,7 +24,7 @@ class RouteInterface {
       name: r.id,
       stops: routeStopData.map((route) => RouteStop.fromMap(route)).toList(),
       path: routePathData.map((point) => LatLng((point['lat'] as num).toDouble(), (point['lng'] as num).toDouble())).toList(),
-      distanceMiles: internals['distanceMiles'],
+      distanceMiles: double.parse(internals['distanceMiles'].toStringAsFixed(2)),
       estimatedMinutes: internals['estimatedMinutes'],
       ));
     }

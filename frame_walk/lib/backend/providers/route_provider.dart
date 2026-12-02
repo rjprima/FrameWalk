@@ -20,7 +20,7 @@ class RouteProvider extends ChangeNotifier {
     Stream<String?>? userIds,
   }) : _manager = manager ?? RouteManager(),
        _bookmarkStore = bookmarkStore {
-        
+
     if (seedMockData) {
       for (final route in MockRouteData.routes) {
         _manager.addRoute(route);
@@ -62,6 +62,8 @@ class RouteProvider extends ChangeNotifier {
     for (int i = 0; i < routes.length; i++) {
       _manager.addRoute(routes[i]);
     }
+    
+    _notify();
   }
 
   /// Load the bookmarks for this account. Calling with null clears them on logout.
