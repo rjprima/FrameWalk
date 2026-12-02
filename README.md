@@ -13,6 +13,71 @@ An app designed to help you find inspiration and never run out of things to phot
    - [GPS Tracking](frame_walk/docs/gps-tracking.md)
 - [Coding Guidelines](frame_walk/docs/coding-guidelines.md)
 
+## Build, test, run
+
+First, complete the Android or iOS setup linked above, including your
+platform's Google Maps configuration. Below are commands for everyday workflow.
+
+Run these commands from `FrameWalk/frame_walk/`, the folder containing
+`pubspec.yaml`:
+
+```sh
+# Install dependencies after cloning or pulling dependency changes.
+flutter pub get
+
+# Check for static analysis issues.
+flutter analyze
+
+# Run unit and widget tests.
+flutter test
+
+# List available devices and simulators.
+flutter devices
+
+# Build and run on your chosen device.
+flutter run -d <device-id>
+```
+
+Replace `<device-id>` with an ID shown by `flutter devices`.
+`flutter run` builds, installs, and launches the app.
+
+To build without launching:
+
+```sh
+# Android debug APK
+flutter build apk --debug
+
+# iOS simulator build — macOS with Xcode required
+flutter build ios --simulator
+```
+
+Firebase emulator integration tests require additional setup; see
+the Walk Photos section.
+
+## Adding Tests
+- All tests should exist in the frame_walk/test folder (outside of lib) under either frame_walk/test/backend or frame_walk/test/frontend depending on the test. Mocks for testing should go in frame_walk/test/fakes.
+   - The “flutter test” command will look in the top level frame_walk/test/ folder and will only run files that end in _test.dart. Ensure all files for testing end in _test.dart so that they are run.
+   -  Files in frame_walk/test/fakes should not end in _test.dart as files in this folder should only be mock data for testing and not hold any tests themselves
+- If adding to an existing test suite (auth_service_test.dart, prompt_generator_test.dart, route_manager_test.dart, route_progress_tracker_test.dart, walk_repository_test.dart, walk_tracking_service_test.dart, route_provider_test.dart, active_walk_page_test.dart, and auth_flow_test.dart), add to the existing file and it will be linted and run upon CI trigger
+- New test files should be created when they’re for a unit/component that hasn’t been tested and should only test one logical unit. New files should use proper syntax
+   - Tests should use group() from the flutter_test package to group together test() calls from the flutter_test package so that tests are grouped and run together logically. Each group() and test() should have descriptive description fields.
+   - Each test() call should contain expect(a, b) calls with two parameters passed in (a, b). The first (a) should be the actual value where the second (b) is the expected value. 
+
+## Goals
+
+Users will be able to explore their surrounding area and find inspiration in their environment through photography prompts along routes/locations around the University of Washington, Seattle, campus.
+
+Whether a user’s list of ideas has met its end or has struggled to even start, lack of inspiration can demotivate, kill consistency, and vice versa. We don’t want users to be stuck wishing they could be more creative and feeling like they need a lucky epiphany instead of a reliable source to offer an aesthetic vision.
+
+Since people have their typical routes around school, work, and their general neighborhood, new places and scenery lie waiting to be discovered. Offering users a new, specific path with curated photo prompts will let them literally see the space through a new lens.
+As the seasons change, we want users to reflect on a detailed catalog of their exploration and personal perspective along with their ever-changing environment.
+
+## Functional Use Cases
+- Account creation, logging in, and logging out
+- Filtering and searching routes on home page and map page
+- Viewing route information when clicking a route card and starting a route - includes seeing notifications in app when near a stop but not when the app is closed.
+- Saving a route and seeing it in the activity page
+
 ## Layout
 
 ```bash
@@ -120,31 +185,6 @@ LICENSE
 README.md
 
 ```
-
-## Goals
-
-Users will be able to explore their surrounding area and find inspiration in their environment through photography prompts along routes/locations around the University of Washington, Seattle, campus.
-
-Whether a user’s list of ideas has met its end or has struggled to even start, lack of inspiration can demotivate, kill consistency, and vice versa. We don’t want users to be stuck wishing they could be more creative and feeling like they need a lucky epiphany instead of a reliable source to offer an aesthetic vision.
-
-Since people have their typical routes around school, work, and their general neighborhood, new places and scenery lie waiting to be discovered. Offering users a new, specific path with curated photo prompts will let them literally see the space through a new lens.
-As the seasons change, we want users to reflect on a detailed catalog of their exploration and personal perspective along with their ever-changing environment.
-
-## Functional Use Cases
-- Account creation, logging in, and logging out
-- Filtering and searching routes on home page and map page
-- Viewing route information when clicking a route card and starting a route - includes seeing notifications in app when near a stop but not when the app is closed.
-- Saving a route and seeing it in the activity page
-
-## Adding Tests
-- All tests should exist in the frame_walk/test folder (outside of lib) under either frame_walk/test/backend or frame_walk/test/frontend depending on the test. Mocks for testing should go in frame_walk/test/fakes.
-   - The “flutter test” command will look in the top level frame_walk/test/ folder and will only run files that end in _test.dart. Ensure all files for testing end in _test.dart so that they are run.
-   -  Files in frame_walk/test/fakes should not end in _test.dart as files in this folder should only be mock data for testing and not hold any tests themselves
-- If adding to an existing test suite (auth_service_test.dart, prompt_generator_test.dart, route_manager_test.dart, route_progress_tracker_test.dart, walk_repository_test.dart, walk_tracking_service_test.dart, route_provider_test.dart, active_walk_page_test.dart, and auth_flow_test.dart), add to the existing file and it will be linted and run upon CI trigger
-- New test files should be created when they’re for a unit/component that hasn’t been tested and should only test one logical unit. New files should use proper syntax
-   - Tests should use group() from the flutter_test package to group together test() calls from the flutter_test package so that tests are grouped and run together logically. Each group() and test() should have descriptive description fields.
-   - Each test() call should contain expect(a, b) calls with two parameters passed in (a, b). The first (a) should be the actual value where the second (b) is the expected value. 
-
 
 ## Android Setup and Google Maps Configuration
 
@@ -699,9 +739,3 @@ firebase emulators:exec --project demo-framewalk --only auth,firestore,storage \
 ```
 
 **Test UI (temporary, for the frontend team to replace):** Activity > Previous Walks lists completed walks (`lib/frontend/widgets/completed_walks_list.dart`). Tapping one opens `walk_gallery_page.dart`, which shows photos grouped by prompt plus "No prompt". **Add photos** opens `walk_photo_editor_page.dart`, where you pick, tag, and remove photos, then Save, with progress and retry. These screens only call `WalkPhotoService`, so they can be restyled or rewritten without backend changes. `image_picker` is wrapped in `lib/frontend/utils/photo_picker.dart`, and thumbnails load lazily through `lib/frontend/widgets/walk_photo_thumbnail.dart`.
-
-## Links
-
-- [Living Document](https://docs.google.com/document/d/1lYug-M3YyP1dTDqYPlPpnL4UAtH1hgJSdiU_M_lnueI/edit?tab=t.0)
-- [Figma](https://www.figma.com/design/9afJm17FYCXVwcnU6hJhCi/CSE-403?node-id=0-1&m=dev&t=1FsT888g7EucfzPl-1)
-   - Each test() call should contain expect(a, b) calls with two parameters passed in (a, b). The first (a) should be the actual value where the second (b) is the expected value. 
