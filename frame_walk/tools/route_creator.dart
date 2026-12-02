@@ -37,49 +37,66 @@ Future<void> main(List<String> arguments) async {
 
   final markers = document?.findElements("Placemark").toList();
   List<RouteStop> stops = [];
-  for (int i = 0; i < markers!.length-1; i++) {
+  for (int i = 0; i < markers!.length - 1; i++) {
     String currID;
     String currName;
     String currPrompt;
-    List<String> desc = markers[i].getElement("description")!.innerText.split(";;");
-    List<String> coords = markers[i].getElement("Point")!.getElement("coordinates")!.innerText.split(",");
+    List<String> desc = markers[i]
+        .getElement("description")!
+        .innerText
+        .split(";;");
+    List<String> coords = markers[i]
+        .getElement("Point")!
+        .getElement("coordinates")!
+        .innerText
+        .split(",");
     currName = desc[0];
     currID = desc[1];
     if (desc.length == 3) {
       currPrompt = desc[2];
-    }
-    else {
+    } else {
       currPrompt = "";
     }
-    stops.add(RouteStop(
-      id: currID,
-      name: currName,
-      prompt: currPrompt,
-      longitude: double.parse(coords[0]),
-      latitude: double.parse(coords[1]),
-    ));
+    stops.add(
+      RouteStop(
+        id: currID,
+        name: currName,
+        prompt: currPrompt,
+        longitude: double.parse(coords[0]),
+        latitude: double.parse(coords[1]),
+      ),
+    );
   }
 
   List<String> rawPath = document!
-    .findAllElements("LineString").toList()[0]
-    .getElement("coordinates")!.innerText
-    .split('\n')
-    .map((line) => line.trim())
-    .where((line) => line.isNotEmpty)
-    .toList();
+      .findAllElements("LineString")
+      .toList()[0]
+      .getElement("coordinates")!
+      .innerText
+      .split('\n')
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList();
   List<Map<String, double>> path = [];
   for (int i = 0; i < rawPath.length; i++) {
     List<String> temp = rawPath[i].split(',');
-    path.add({
-      "lng": double.parse(temp[0]),
-      "lat": double.parse(temp[1]),
-    });
+    path.add({"lng": double.parse(temp[0]), "lat": double.parse(temp[1])});
   }
 
-  List<String> tags = document
-    .findAllElements("LineString").toList()[0]
-    .parent!.innerText
-    .split(";;");
+  final lineDescription = document
+  .findAllElements("LineString")
+  .first
+  .parent!
+  .getElement("description")
+  ?.innerText.trim();
+
+  final List<String> tags = lineDescription == null || lineDescription.isEmpty
+      ? []
+      : lineDescription
+            .split(";;")
+            .map((tag) => tag.trim())
+            .where((tag) => tag.isNotEmpty)
+            .toList();
 
   final length = pathLengthMiles(path);
 
@@ -99,8 +116,10 @@ double pathLengthMiles(List<Map<String, num>> points) {
   var meters = 0.0;
   for (var i = 1; i < points.length; i++) {
     meters += Geolocator.distanceBetween(
-      points[i - 1]['lat']!.toDouble(), points[i - 1]['lng']!.toDouble(),
-      points[i]['lat']!.toDouble(), points[i]['lng']!.toDouble(),
+      points[i - 1]['lat']!.toDouble(),
+      points[i - 1]['lng']!.toDouble(),
+      points[i]['lat']!.toDouble(),
+      points[i]['lng']!.toDouble(),
     );
   }
   return meters / _metersPerMile;

@@ -20,11 +20,15 @@ class RouteProvider extends ChangeNotifier {
     Stream<String?>? userIds,
   }) : _manager = manager ?? RouteManager(),
        _bookmarkStore = bookmarkStore {
+        
     if (seedMockData) {
       for (final route in MockRouteData.routes) {
         _manager.addRoute(route);
       }
+    } else {
+      loadRoutes();
     }
+
     if (bookmarkStore != null && userIds != null) {
       _authSubscription = userIds.listen((id) {
         unawaited(loadBookmarksForUser(id));
