@@ -15,10 +15,10 @@ the database itself (at the moment).
 you must be in the /frame_walk directory
 
 ### for Windows 
-run `flutter run -t tools/upload_route.dart -d windows -a "<path>"`
+run `flutter run -t tools/route_creator.dart -d windows -a "<path>"`
 
 ### for MacOs
-run `flutter run -t tools/upload_route.dart -d macos -a "<path>"`
+run `flutter run -t tools/route_creator.dart -d macos -a "<path>"`
 
 ## Proper Input
 
@@ -42,4 +42,4 @@ as stated above input must be in a specific format. To generate a new route .kml
 
 9. Last formation step, select your Line element. There will be dots at halfway points between each marker. Drag these to create a navigateable path for your route. The order in which you create these parts does not matter.
 
-10. Finally, click the 3 dots next to "Untitled map" and click "Export to KML/KMZ". Then check the last box to export as .kml and click download. You should now have a fully formed well defined input route!
+10. Finally, click the 3 dots next to the only layer you created and click "Export to KML/KMZ". Then check the last box to export as .kml and click download. You should now have a fully formed well defined input route!
