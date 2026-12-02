@@ -24,9 +24,11 @@ enum ProfileStatus {
 // their completed walks, and their statistics.
 //
 // It only coordinates. AuthService reads the account and WalkRepository reads
-// the walks. The statistics are the counters on the account document, which
-// WalkRepository.completeWalk and WalkPhotoService.saveChanges update in the
-// same write as the walk or photos, so they never disagree with the data.
+// the walks. routesCompleted is the account document's counter, which
+// WalkRepository.completeWalk updates in the same write as the walk. The photo
+// count is counted from the saved photo records on each refresh
+// (WalkRepository.countAndSyncPhotos), because photos saved before the
+// account's photosTaken counter existed were never added to it.
 //
 // Call [refresh] after anything that changes that data (finishing a walk,
 // saving photos). It also reloads by itself whenever the user signs in or out.
@@ -138,8 +140,21 @@ class ProfileProvider extends ChangeNotifier {
       return;
     } catch (_) {}
     if (load != _loadCount) return;
+
+    // If photos can't be counted now, shows the last count instead, never 0.
+    int photos;
+    try {
+      photos = await _walkRepository.countAndSyncPhotos(
+        uid,
+        walks,
+        storedCount: account.photosTaken,
+      );
+    } catch (_) {
+      photos = _account?.photosTaken ?? account.photosTaken;
+    }
+    if (load != _loadCount) return;
     _sessionEndedMessage = null;
-    _account = synced;
+    _account = synced.copyWith(photosTaken: photos);
     _walkedRoutes = walks;
     _setStatus(ProfileStatus.loaded);
   }

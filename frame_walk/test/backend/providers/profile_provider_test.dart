@@ -11,6 +11,7 @@ import 'package:frame_walk/backend/services/auth_service.dart';
 import 'package:frame_walk/backend/services/walk_photo_service.dart';
 import 'package:frame_walk/backend/services/walk_repository.dart';
 import 'package:frame_walk/models/route_stop.dart';
+import 'package:frame_walk/models/walk_photo.dart';
 import 'package:frame_walk/models/walked_route.dart';
 import 'package:mock_exceptions/mock_exceptions.dart';
 
@@ -81,6 +82,48 @@ Future<WalkedRoute> completeWalk(
 
 // Bytes WalkPhotoService.preparePhoto accepts as a JPEG.
 Uint8List jpeg() => Uint8List(64)..setAll(0, [0xFF, 0xD8, 0xFF, 0xE0]);
+
+// Writes photo records directly, as saves did before the account's
+// photosTaken counter existed, so the counter is left unchanged.
+Future<void> seedLegacyPhotos(
+  FakeFirebaseFirestore firestore,
+  String walkId,
+  int count, {
+  String userId = uid,
+}) async {
+  for (var i = 0; i < count; i++) {
+    final photoId = 'legacy-$walkId-$i';
+    await firestore
+        .collection('users')
+        .doc(userId)
+        .collection('walks')
+        .doc(walkId)
+        .collection('photos')
+        .doc(photoId)
+        .set(
+          WalkPhoto(
+            photoId: photoId,
+            userId: userId,
+            walkedRouteId: walkId,
+            storagePath: WalkPhotoService.storagePathFor(
+              userId,
+              walkId,
+              photoId,
+            ),
+            uploadedAt: DateTime(2026, 10, 1),
+            contentType: 'image/jpeg',
+            sizeBytes: 64,
+          ).toMap(),
+        );
+  }
+}
+
+Future<int?> storedPhotoCount(FakeFirebaseFirestore firestore) async {
+  // Lets the provider's unawaited correction write finish first.
+  await Future<void>.delayed(Duration.zero);
+  final doc = await firestore.collection('users').doc(uid).get();
+  return (doc.data()!['photosTaken'] as num?)?.toInt();
+}
 
 List<String> ids(List<WalkedRoute> walks) => walks.map((w) => w.id).toList();
 
@@ -205,16 +248,18 @@ void main() {
     });
   });
 
-  // Tests that the statistics come from the account's counters
+  // Tests that the route count comes from the account's counter and the
+  // photo count from the saved photo records
   group('statistics', () {
-    test('expose the stored route and photo counts', () async {
+    test('expose the stored route count and the counted photos', () async {
       await seedAccount(firestore, routesCompleted: 4, photosTaken: 11);
       final provider = makeProvider();
 
       await provider.refresh();
 
       expect(provider.routesCompleted, 4);
-      expect(provider.photosUploaded, 11);
+      // No photo records exist, so the stored 11 was wrong.
+      expect(provider.photosUploaded, 0);
     });
 
     test(
@@ -403,6 +448,286 @@ void main() {
     });
   });
 
+  // Tests that the photo count matches the saved photos, including ones
+  // saved before the account's photosTaken counter existed
+  group('photo count', () {
+    late WalkPhotoService photos;
+
+    setUp(() {
+      photos = WalkPhotoService(
+        auth: auth,
+        firestore: firestore,
+        storage: FakePhotoStorage(),
+        walkRepository: repository,
+      );
+    });
+
+    test('includes photos saved before the counter existed', () async {
+      await seedAccount(firestore);
+      final first = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      final second = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 2, 9),
+      );
+      await seedLegacyPhotos(firestore, first.id, 2);
+      await seedLegacyPhotos(firestore, second.id, 1);
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.photosUploaded, 3);
+      // The stored counter is corrected too.
+      expect(await storedPhotoCount(firestore), 3);
+    });
+
+    test('a user with no photos sees 0 and nothing is written', () async {
+      await seedAccount(firestore);
+      await completeWalk(repository, startedAt: DateTime(2026, 10, 1, 9));
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.photosUploaded, 0);
+      expect(await storedPhotoCount(firestore), 0);
+    });
+
+    test('a user with no walks sees 0', () async {
+      await seedAccount(firestore);
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.loaded);
+      expect(provider.photosUploaded, 0);
+    });
+
+    test('a stored count that is too high is corrected', () async {
+      await seedAccount(firestore, photosTaken: 7);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 2);
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.photosUploaded, 2);
+      expect(await storedPhotoCount(firestore), 2);
+    });
+
+    test(
+      'uploading one and then several photos adds to older photos',
+      () async {
+        await seedAccount(firestore);
+        final walk = await completeWalk(
+          repository,
+          startedAt: DateTime(2026, 10, 1, 9),
+        );
+        await seedLegacyPhotos(firestore, walk.id, 2);
+        final provider = makeProvider();
+        await provider.refresh();
+        expect(provider.photosUploaded, 2);
+
+        await photos.uploadPhotos(walk.id, [photos.preparePhoto(jpeg())]);
+        await provider.refresh();
+        expect(provider.photosUploaded, 3);
+
+        await photos.uploadPhotos(walk.id, [
+          photos.preparePhoto(jpeg()),
+          photos.preparePhoto(jpeg(), stopId: 'red_1'),
+        ]);
+        await provider.refresh();
+        expect(provider.photosUploaded, 5);
+        expect(await storedPhotoCount(firestore), 5);
+      },
+    );
+
+    test('deleting photos lowers the count, older photos included', () async {
+      await seedAccount(firestore);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 2);
+      final [saved] = await photos.uploadPhotos(walk.id, [
+        photos.preparePhoto(jpeg()),
+      ]);
+      final provider = makeProvider();
+      await provider.refresh();
+      expect(provider.photosUploaded, 3);
+
+      await photos.deletePhoto(walk.id, saved.photoId);
+      await photos.deletePhoto(walk.id, 'legacy-${walk.id}-0');
+      await provider.refresh();
+
+      expect(provider.photosUploaded, 1);
+      expect(await storedPhotoCount(firestore), 1);
+    });
+
+    test('photos from different routes are added up', () async {
+      await seedAccount(firestore);
+      final red = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      final blue = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 2, 9),
+        routeId: 'blue',
+      );
+      await seedLegacyPhotos(firestore, red.id, 2);
+      await photos.uploadPhotos(blue.id, [photos.preparePhoto(jpeg())]);
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.photosUploaded, 3);
+    });
+
+    test('each walk of the same route is counted once', () async {
+      await seedAccount(firestore);
+      final first = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      final again = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 8, 9),
+      );
+      await seedLegacyPhotos(firestore, first.id, 2);
+      await photos.uploadPhotos(again.id, [
+        photos.preparePhoto(jpeg()),
+        photos.preparePhoto(jpeg()),
+        photos.preparePhoto(jpeg()),
+      ]);
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.walkedRoutes, hasLength(2));
+      expect(provider.photosUploaded, 5);
+      expect(await storedPhotoCount(firestore), 5);
+    });
+
+    test('refreshing again does not count anything twice', () async {
+      await seedAccount(firestore);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 3);
+      final provider = makeProvider();
+
+      for (var i = 0; i < 3; i++) {
+        await provider.refresh();
+        expect(provider.photosUploaded, 3);
+        expect(await storedPhotoCount(firestore), 3);
+      }
+    });
+
+    test("another user's photos are not counted", () async {
+      await seedAccount(firestore);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 1);
+      // Under another account, and a record in this walk that isn't this
+      // user's (firestore.rules prevent that, but it must not count).
+      await seedLegacyPhotos(firestore, 'their-walk', 4, userId: 'user-2');
+      await firestore
+          .collection('users')
+          .doc(uid)
+          .collection('walks')
+          .doc(walk.id)
+          .collection('photos')
+          .doc('stray')
+          .set({'userId': 'user-2'});
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.photosUploaded, 1);
+    });
+
+    test('a large difference is corrected within the rules\' limit', () async {
+      await seedAccount(firestore);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 450);
+      final provider = makeProvider();
+
+      await provider.refresh();
+      expect(provider.photosUploaded, 450);
+      expect(await storedPhotoCount(firestore), 400);
+
+      await provider.refresh();
+      expect(provider.photosUploaded, 450);
+      expect(await storedPhotoCount(firestore), 450);
+    });
+
+    test('if counting fails, the stored count is shown, not 0', () async {
+      await seedAccount(firestore, photosTaken: 5);
+      await completeWalk(repository, startedAt: DateTime(2026, 10, 1, 9));
+      final provider = makeProvider(
+        walkRepository: _FailingCountWalkRepository(firestore),
+      );
+
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.loaded);
+      expect(provider.photosUploaded, 5);
+      expect(await storedPhotoCount(firestore), 5);
+    });
+
+    test('if counting fails later, the last count is kept', () async {
+      await seedAccount(firestore);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 3);
+      final failing = _FailingCountWalkRepository(firestore)
+        ..shouldFail = false;
+      final provider = makeProvider(walkRepository: failing);
+      await provider.refresh();
+      expect(provider.photosUploaded, 3);
+
+      failing.shouldFail = true;
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.loaded);
+      expect(provider.photosUploaded, 3);
+    });
+
+    test('a failed correction write still shows the counted photos', () async {
+      await seedAccount(firestore);
+      final walk = await completeWalk(
+        repository,
+        startedAt: DateTime(2026, 10, 1, 9),
+      );
+      await seedLegacyPhotos(firestore, walk.id, 2);
+      whenCalling(Invocation.method(#update, null))
+          .on(firestore.collection('users').doc(uid))
+          .thenThrow(
+            FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+          );
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.loaded);
+      expect(provider.photosUploaded, 2);
+      expect(await storedPhotoCount(firestore), 0);
+    });
+  });
+
   // Tests that the UI is told about changes
   group('notifications', () {
     late ProfileProvider provider;
@@ -524,7 +849,7 @@ void main() {
     }
 
     test('refresh picks up a confirmed email change', () async {
-      await seedAccount(firestore, routesCompleted: 3, photosTaken: 4);
+      await seedAccount(firestore, routesCompleted: 3);
       signInWithEmail('confirmed@example.com');
       final provider = makeProvider();
 
@@ -533,7 +858,6 @@ void main() {
       expect(provider.status, ProfileStatus.loaded);
       expect(provider.email, 'confirmed@example.com');
       expect(provider.routesCompleted, 3);
-      expect(provider.photosUploaded, 4);
       final saved = await firestore.collection('users').doc(uid).get();
       expect(saved.data()!['email'], 'confirmed@example.com');
       expect(saved.data()!['username'], 'walker');
@@ -654,5 +978,28 @@ class _SlowWalkRepository extends WalkRepository {
   Future<List<WalkedRoute>> fetchCompletedWalks(String userId) async {
     await release.future;
     return super.fetchCompletedWalks(userId);
+  }
+}
+
+// WalkRepository whose photo count fails, like Firestore offline (it can
+// only count on the server).
+class _FailingCountWalkRepository extends WalkRepository {
+  _FailingCountWalkRepository(FirebaseFirestore firestore)
+    : super(firestore: firestore);
+
+  bool shouldFail = true;
+
+  @override
+  Future<int> countAndSyncPhotos(
+    String userId,
+    List<WalkedRoute> walks, {
+    required int storedCount,
+  }) {
+    if (shouldFail) {
+      return Future.error(
+        FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+      );
+    }
+    return super.countAndSyncPhotos(userId, walks, storedCount: storedCount);
   }
 }

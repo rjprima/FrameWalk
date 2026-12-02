@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/location_point.dart';
@@ -8,6 +10,8 @@ import '../../models/walked_route.dart';
 //   users/{uid}                                        routesCompleted += 1
 //   users/{uid}/walks/{walkId}                         WalkedRoute
 //   users/{uid}/walks/{walkId}/locationPoints/{id}     LocationPoint
+//   users/{uid}/walks/{walkId}/photos/{id}             counted only; written
+//                                                      by WalkPhotoService
 //
 // Predefined routes are not stored here; a walk only refers to one by
 // routeId. Writes go to Firestore's offline cache first and sync when the
@@ -32,6 +36,57 @@ class WalkRepository {
     String userId,
     String walkId,
   ) => _walks(userId).doc(walkId).collection('locationPoints');
+
+  // The largest change to photosTaken that firestore.rules allows in one
+  // write (WalkPhotoService.maxChangesPerSave).
+  static const int _maxPhotoCountChange = 400;
+
+  // The number of photos saved on [walks], counted from the photo records
+  // themselves. Each walk, including each repeat of the same route, has its
+  // own photos, so nothing is counted twice. Only the count is read, not the
+  // photos: one aggregation per walk.
+  //
+  // Then corrects users/{uid}.photosTaken if it differs, which it does for
+  // photos saved before the counter existed. The count is returned even if
+  // that write fails. Throws if counting fails (offline: Firestore can only
+  // count on the server).
+  Future<int> countAndSyncPhotos(
+    String userId,
+    List<WalkedRoute> walks, {
+    required int storedCount,
+  }) async {
+    final counts = await Future.wait([
+      for (final walk in walks)
+        _walks(userId)
+            .doc(walk.id)
+            .collection('photos')
+            .where('userId', isEqualTo: userId)
+            .count()
+            .get()
+            .then((snapshot) => snapshot.count ?? 0),
+    ]);
+    final total = counts.fold(0, (a, b) => a + b);
+
+    // An increment rather than the total, so a save landing at the same time
+    // isn't overwritten. Moves at most the rules' limit per call.
+    final change = (total - storedCount).clamp(
+      -_maxPhotoCountChange,
+      _maxPhotoCountChange,
+    );
+    // Not awaited: Firestore only completes a write once the server confirms
+    // it, and the page doesn't need to wait for that to show [total].
+    if (change != 0) {
+      unawaited(
+        _firestore
+            .collection('users')
+            .doc(userId)
+            .update({'photosTaken': FieldValue.increment(change)})
+            // The next call tries again.
+            .catchError((Object _) {}),
+      );
+    }
+    return total;
+  }
 
   // A new unique walk ID. Generated on the device, so it works offline.
   String newWalkId(String userId) => _walks(userId).doc().id;

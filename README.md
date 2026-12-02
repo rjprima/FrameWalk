@@ -650,7 +650,7 @@ Passwords are handled by Firebase Auth and are never stored in Firestore.
 **Rules for `users/{uid}`** (`firestore.rules`): only the owner can read or write their document, and it can't be deleted.
 
 - **Creating it:** only `username`, `email`, `routesCompleted`, `photosTaken`, and `createdAt` are allowed. The counters must start at 0, and `email` must match the email Firebase Auth has for the user.
-- **Updating it:** only three changes are allowed. `routesCompleted` can go up by exactly 1 (`WalkRepository.completeWalk`). `photosTaken` can change by at most 400 (`WalkPhotoService.saveChanges`). `email` can be set to the user's current Firebase Auth email. The username and any other field can't change.
+- **Updating it:** only three changes are allowed. `routesCompleted` can go up by exactly 1 (`WalkRepository.completeWalk`). `photosTaken` can change by at most 400 (`WalkPhotoService.saveChanges`, and `WalkRepository.countAndSyncPhotos`, which corrects it to the number of saved photo records). The Account page shows that counted number, so photos saved before the counter existed are included. `email` can be set to the user's current Firebase Auth email. The username and any other field can't change.
 
 **If you change `firestore.rules`,** deploy them. This requires the [Firebase CLI](https://firebase.google.com/docs/cli) and access to the project:
 
