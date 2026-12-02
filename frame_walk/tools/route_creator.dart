@@ -7,7 +7,10 @@ import 'package:flutter/widgets.dart';
 import 'package:frame_walk/firebase_options.dart';
 import 'package:frame_walk/models/route_stop.dart';
 import 'package:xml/xml.dart';
+import 'package:geolocator/geolocator.dart';
 
+const double _metersPerMile = 1609.344;
+const double _walkingMph = 3.0; // typical adult walking pace
 
 // Firestore Route Schema
 //
@@ -73,10 +76,35 @@ Future<void> main(List<String> arguments) async {
     });
   }
 
+  List<String> tags = document!
+    .findAllElements("LineString").toList()[0]
+    .parent!.innerText
+    .split(";;");
+
+  final length = pathLengthMiles(path);
+
   await firestore.collection("routes").doc(routeName).set({
     "stops": stops.map((s) => s.toMap()).toList(),
     "path": path,
+    "distanceMiles": length,
+    "estimatedMinutes": walkingMinutes(length),
+    "tags": tags,
   });
 
   exit(0);
 }
+
+// Total length, in miles, of a path of consecutive {'lat', 'lng'} points.
+double pathLengthMiles(List<Map<String, num>> points) {
+  var meters = 0.0;
+  for (var i = 1; i < points.length; i++) {
+    meters += Geolocator.distanceBetween(
+      points[i - 1]['lat']!.toDouble(), points[i - 1]['lng']!.toDouble(),
+      points[i]['lat']!.toDouble(), points[i]['lng']!.toDouble(),
+    );
+  }
+  return meters / _metersPerMile;
+}
+
+// Estimated walking time, in whole minutes, for a distance in miles.
+int walkingMinutes(double miles) => (miles / _walkingMph * 60).round();
