@@ -3,9 +3,15 @@
 An app designed to help you find inspiration and never run out of things to photograph, all while taking relaxing walks through your community.
 
 ## Links
-- [**User Guide**](https://docs.google.com/document/d/10nhHqrpsAJrck1gYdsq_RcXdFm_2nfoR1fQ4NzOpduM/edit?usp=sharing)
+- [**User Guide**](frame_walk/docs/user-guide.md)
 - [Living Document](https://docs.google.com/document/d/1lYug-M3YyP1dTDqYPlPpnL4UAtH1hgJSdiU_M_lnueI/edit?tab=t.0)
 - [Figma](https://www.figma.com/design/9afJm17FYCXVwcnU6hJhCi/CSE-403?node-id=0-1&m=dev&t=1FsT888g7EucfzPl-1)
+- Setup Instructions
+   - [Android Setup](frame_walk/docs/android-setup.md)
+   - [iOS Setup](frame_walk/docs/ios-setup.md)
+   - [Firebase Setup](frame_walk/docs/firebase-setup.md)
+   - [GPS Tracking](frame_walk/docs/gps-tracking.md)
+- [Coding Guidelines](frame_walk/docs/coding-guidelines.md)
 
 ## Layout
 
@@ -17,16 +23,24 @@ lib/
 ├── firebase_options.dart
 ├── backend/
 │   ├── providers/
+│   │   ├── profile_provider.dart
 │   │   └── route_provider.dart
 │   ├── services/
 │   │   ├── auth_service.dart
+│   │   ├── bookmark_store.dart
+│   │   ├── image_validation.dart
 │   │   ├── location_source.dart
+│   │   ├── photo_storage.dart
 │   │   ├── prompt_generator.dart
 │   │   ├── route_manager.dart
 │   │   ├── route_progress_tracker.dart
+│   │   ├── stop_notification_service.dart
+│   │   ├── walk_photo_service.dart
 │   │   ├── walk_repository.dart
 │   │   └── walk_tracking_service.dart
 ├── frontend/
+│   ├── navigation/
+│   │   ├── stop_notification_router.dart
 │   ├── screens/
 │   │   ├── account_page.dart
 │   │   ├── active_walk_page.dart
@@ -37,41 +51,73 @@ lib/
 │   │   ├── landing_page.dart
 │   │   ├── login_page.dart
 │   │   ├── map_page.dart
-│   │   └── route_info_page.dart
+│   │   ├── route_info_page.dart
+│   │   ├── route_past_walks_page.dart
+│   │   ├── walk_gallery_page.dart
+│   │   └── walk_photo_editor_page.dart
 │   ├── theme/
 │   │   └── app_theme.dart
+│   ├── utils/
+│   │   ├── photo_picker.dart
 │   ├── widgets/
 │   │   ├── bottom_nav.dart
+│   │   ├── completed_walks_list.dart
 │   │   ├── route_card.dart
 │   │   ├── route_filter_chips.dart
-│   │   └── route_search_bar.dart
+│   │   ├── route_search_bar.dart
+│   │   ├── route_stops_list.dart
+│   │   └── walk_photo_thumbnail.dart
 ├── models/
 │   │   ├── location_point.dart
 │   │   ├── mock_route_data.dart
 │   │   ├── route_stop.dart
 │   │   ├── user_account.dart
+│   │   ├── walk_photo.dart
 │   │   └── walked_route.dart
 test/
 ├── backend/
 │   ├── providers/
+│   │   ├── bookmark_persistence_test.dart
+│   │   ├── profile_provider_test.dart
 │   │   └── route_provider_test.dart
 │   ├── services/
 │   │   ├── auth_service_test.dart
+│   │   ├── image_validation_test.dart
 │   │   ├── prompt_generator_test.dart
 │   │   ├── route_manager_test.dart
 │   │   ├── route_progress_tracker_test.dart
+│   │   ├── stop_notification_service_test.dart
+│   │   ├── walk_photo_service_test.dart
 │   │   ├── walk_repository_test.dart
 │   │   └── walk_tracking_service_test.dart
 ├── fakes/
-│   │   └── fake_location_source.dart
+│   │   ├── failing_firestore.dart
+│   │   ├── fake_location_source.dart
+│   │   ├── fake_photo_storage.dart
+│   │   └── fake_stop_notifications.dart
 ├── frontend/
+│   ├── navigation/
+│   │   └── stop_notification_router_test.dart
 │   ├── screens/
-│   │   └── active_walk_page_test.dart
+│   │   ├── active_walk_page_test.dart
+│   │   └── walk_photos_test.dart
 │   └── auth_flow_test.dart
+integration_test
+├── walk_photo_service_emulator_test.dart
+docs/
+├── android-setup.md
+├── coding-guidelines.md
+├── firebase-setup.md
+├── gps-tracking.md
+├── ios-setup.md
+reports/
+├── 20261102.md
+├── 20261110.md
+├── 20261117.md
+├──20261124.md
 .gitignore
 LICENSE
 README.md
-coding-guidelines.md
 
 ```
 
@@ -92,10 +138,12 @@ As the seasons change, we want users to reflect on a detailed catalog of their e
 
 ## Adding Tests
 - All tests should exist in the frame_walk/test folder (outside of lib) under either frame_walk/test/backend or frame_walk/test/frontend depending on the test. Mocks for testing should go in frame_walk/test/fakes.
-- If for existing test suite (auth_service_test.dart, prompt_generator_test.dart, route_manager_test.dart, route_provider_test.dart, and auth_flow_test.dart), add to the existing file and it will be linted and run upon CI trigger
-- If new file, ensure proper syntax and end file name with _test.dart
-- Tests should use group() from the flutter_test package to group together test() calls from the flutter_test package so that tests are grouped and run together logically. Each group() and test() should have descriptive description fields.
-- Each test() call should contain expect(a, b) calls with two parameters passed in (a, b). The first (a) should be the actual value where the second (b) is the expected value. 
+   - The “flutter test” command will look in the top level frame_walk/test/ folder and will only run files that end in _test.dart. Ensure all files for testing end in _test.dart so that they are run.
+   -  Files in frame_walk/test/fakes should not end in _test.dart as files in this folder should only be mock data for testing and not hold any tests themselves
+- If adding to an existing test suite (auth_service_test.dart, prompt_generator_test.dart, route_manager_test.dart, route_progress_tracker_test.dart, walk_repository_test.dart, walk_tracking_service_test.dart, route_provider_test.dart, active_walk_page_test.dart, and auth_flow_test.dart), add to the existing file and it will be linted and run upon CI trigger
+- New test files should be created when they’re for a unit/component that hasn’t been tested and should only test one logical unit. New files should use proper syntax
+   - Tests should use group() from the flutter_test package to group together test() calls from the flutter_test package so that tests are grouped and run together logically. Each group() and test() should have descriptive description fields.
+   - Each test() call should contain expect(a, b) calls with two parameters passed in (a, b). The first (a) should be the actual value where the second (b) is the expected value. 
 
 
 ## Android Setup and Google Maps Configuration
@@ -118,7 +166,7 @@ Quick facts about how this project is configured:
 
 #### 1.1 Install Flutter (includes Dart)
 
-Dart comes bundled with Flutter, so you don't install it separately. The project requires Dart `^3.13.5` (see `pubspec.yaml`), so use a current **stable** Flutter release. The project was set up with Flutter 3.47.8.
+Dart comes bundled with Flutter, so you don't install it separately. The project requires Dart `^3.13.5` (see `pubspec.yaml`), so use a current **stable** Flutter release. The project was set up with Flutter 3.47.7.
 
 1. Follow the official install guide for your OS and choose **Android** as the target platform:
    - macOS: <https://docs.flutter.dev/get-started/install/macos>
@@ -473,7 +521,7 @@ iOS builds need a Mac with Xcode (from the App Store) and CocoaPods (`brew insta
 
 | What | Value / location |
 | --- | --- |
-| iOS bundle ID | `com.jltrinh.frameWalk` (Xcode: Runner > Signing & Capabilities). It differs from the Android ID because iOS doesn't allow `_` in bundle IDs. |
+| iOS bundle ID | Team default `com.jltrinh.frameWalk` (team `3WQ2H2UFVZ`), set as `FRAMEWALK_BUNDLE_ID`/`FRAMEWALK_DEVELOPMENT_TEAM` in `ios/Flutter/Debug.xcconfig` and `Release.xcconfig`. You can override both in your `Secrets.xcconfig` (see [Using your own bundle ID and Apple team](#using-your-own-bundle-id-and-apple-team)). It differs from the Android ID because iOS doesn't allow `_` in bundle IDs. |
 | Where your iOS Maps key goes | `MAPS_API_KEY=...` in `frame_walk/ios/Flutter/Secrets.xcconfig`, which is not committed (ignored by `frame_walk/ios/.gitignore`) |
 | How the key reaches the app | `Debug.xcconfig`/`Release.xcconfig` include `Secrets.xcconfig` > `Info.plist` (`GMSApiKey`) > `AppDelegate.swift` calls `GMSServices.provideAPIKey` |
 
@@ -483,7 +531,7 @@ Your Android key can't be reused: it's restricted to Android apps and the Maps S
 
 1. In **APIs & Services > Library**, enable **Maps SDK for iOS**.
 2. In **APIs & Services > Credentials**, click **+ Create credentials > API key**.
-3. Restrict it: under **Application restrictions** choose **iOS apps** and add `com.jltrinh.frameWalk`; under **API restrictions** choose **Maps SDK for iOS** only. Click **Save**.
+3. Restrict it: under **Application restrictions** choose **iOS apps** and add the bundle ID you build with (`com.jltrinh.frameWalk`, or your own if you override it); under **API restrictions** choose **Maps SDK for iOS** only. Click **Save**, and check that the change actually saved. A bundle ID that is missing or misspelled here gives a gray grid with a "Google" logo and no map tiles.
 4. Create `frame_walk/ios/Flutter/Secrets.xcconfig` containing one line, with no quotes:
 
    ```properties
@@ -504,7 +552,22 @@ flutter run -d ios
 ```
 
 - **Simulator:** no Apple account is needed. To fake a location, use the Simulator menu **Features > Location > Custom Location** (for example Red Square, `47.6559, -122.3078`). To simulate walking, run the app from Xcode (`open ios/Runner.xcworkspace`) and use **Debug > Simulate Location** with a GPX file.
-- **Physical iPhone:** the project is signed with the team that registered `com.jltrinh.frameWalk`. Ask that teammate to add you to their Apple Developer team, then select that team in Xcode under **Runner > Signing & Capabilities**. Turn on **Developer Mode** on the phone (**Settings > Privacy & Security > Developer Mode**). If you choose a different team locally, don't commit the resulting `project.pbxproj` change.
+- **Physical iPhone:** by default the project is signed with the team that registered `com.jltrinh.frameWalk`. Either ask that teammate to add you to their Apple Developer team, or use your own bundle ID and team as described below. Turn on **Developer Mode** on the phone (**Settings > Privacy & Security > Developer Mode**).
+
+### Using your own bundle ID and Apple team
+
+To sign with your own (for example, free personal) Apple team, add two lines to your `frame_walk/ios/Flutter/Secrets.xcconfig`, below `MAPS_API_KEY`:
+
+```properties
+FRAMEWALK_BUNDLE_ID = com.yourname.frameWalk
+FRAMEWALK_DEVELOPMENT_TEAM = YOURTEAMID
+```
+
+- Your team ID is shown in Xcode under **Settings > Accounts** (select the team), or at <https://developer.apple.com/account> under **Membership details**.
+- Add the same bundle ID to your iOS Maps key's **iOS apps** restriction, or the map will be gray.
+- Firebase doesn't need changes. The app initializes Firebase from `lib/firebase_options.dart`, and email/password login, Firestore and Storage work with any bundle ID.
+- Check what Xcode resolves (from `frame_walk/ios`): `xcodebuild -workspace Runner.xcworkspace -scheme Runner -showBuildSettings | grep -E " (PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM) ="`
+- **Don't pick a team in Xcode's Signing & Capabilities screen.** Xcode writes the team ID straight into `project.pbxproj`, replacing `$(FRAMEWALK_DEVELOPMENT_TEAM)`. If that happens, discard the change (`git restore ios/Runner.xcodeproj/project.pbxproj`) and set the team in `Secrets.xcconfig` instead.
 
 ### iOS differences
 
@@ -555,6 +618,8 @@ flutter test test/backend/services/auth_service_test.dart test/frontend/auth_flo
 
 Pressing **Start Walk** on a route opens the active-walk screen, which records where the user walks and tells them when they approach (within 75 m) or reach (within 25 m) each stop.
 
+**Arrival detection** (`RouteProgressTracker`, settings in `TrackingConfig`): stops are reached in route order. Each reading is checked against the next unreached stop only, and reaches at most one stop. The 25 m arrival radius widens by the reading's accuracy, up to 15 m. A reading only confirms arrival if its accuracy is 25 m or better, and if it isn't a jump faster than 12 m/s from the previous reading (a GPS glitch). Readings up to 50 m accuracy are still recorded for the route. Each stop is reached once, and the reached time is saved to Firestore immediately. `stopOrder: StopOrder.anyOrder` allows stops to be visited in any order instead.
+
 | Piece | File |
 | --- | --- |
 | Device location (the only code that uses `geolocator`) | `lib/backend/services/location_source.dart` |
@@ -565,10 +630,78 @@ Pressing **Start Walk** on a route opens the active-walk screen, which records w
 
 **Routes vs. Walked-Routes:** predefined routes are not stored with walks. A walk refers to its route by `routeId` and keeps its own copy of the stops. Only walks with `status: completed` are Walked-Routes.
 
-**Foreground only.** Location is recorded only while FrameWalk is open on screen. When the app goes to the background or the screen locks, tracking pauses and resumes when the user returns. The gap shows up in the location history timestamps. Background tracking would need, at minimum, a location foreground service (`FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION` permissions, `POST_NOTIFICATIONS` on Android 13+, and a `foregroundNotificationConfig` in `AndroidSettings`) on Android, and the `location` background mode on iOS. None of these are set up.
+**Background tracking.** On iOS and Android, a walk keeps recording while the phone is locked or FrameWalk is in the background, until the user finishes or cancels it. New walks are saved with `trackingMode: background` (older walks, and platforms without background tracking, use `foreground` and pause off screen).
 
-**Battery:** high accuracy with a 10 m distance filter (a 5 s minimum interval on Android), so no readings arrive while standing still. Points are saved to Firestore in batches of 10, or every 30 seconds.
+- **iOS:** `UIBackgroundModes` includes `location` in `ios/Runner/Info.plist` (the Xcode *Background Modes → Location updates* capability), and `AppleSettings.allowBackgroundLocationUpdates` is on. Only "While Using the App" permission is needed, because updates always start on screen. iOS shows a blue location indicator in the status bar while FrameWalk tracks in the background.
+- **Android:** `AndroidSettings.foregroundNotificationConfig` makes geolocator run updates in its foreground service, with a "FrameWalk is recording your walk" notification for the whole walk. The manifest declares `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` (Android 14+), and `WAKE_LOCK`. `ACCESS_BACKGROUND_LOCATION` is not needed and not declared.
+- Neither OS lets an app *start* location updates from the background. If location stops while FrameWalk is off screen (GPS turned off, permission revoked), tracking resumes only when the user reopens the app.
+- If the OS or the user ends FrameWalk entirely (e.g. swiping it away), tracking stops. Points recorded up to then are saved.
+
+**Battery:** high accuracy with a 10 m distance filter (a 5 s minimum interval on Android), so no readings arrive while standing still. iOS automatic pausing stays off because iOS wouldn't resume it. On Android a partial wake lock (CPU only, screen off) is held during the walk so stops are detected on time. All of this ends when the walk does. Points are saved to Firestore in batches of 10, or every 30 seconds, and whenever FrameWalk leaves the screen.
 
 **Permissions:** the app asks for "while using the app" location when a walk starts. If permission is denied, location services are off, or only approximate location is allowed, the screen explains why and links to the right settings. If the GPS signal drops mid-walk, the walk keeps going and a banner shows the problem.
 
 **Testing on an emulator:** open the emulator's **Extended controls (⋯) > Location** and set a point near a stop (for example Red Square, `47.6559, -122.3078`), or play back a route.
+
+## Stop Notifications
+
+When a stop is reached while the phone is locked or FrameWalk is in the background, the user gets a local notification: **"You've reached your next stop!"** with the stop name, its photography prompt, and "Open FrameWalk to see your progress." On screen, a SnackBar shows the same thing instead. Notifications are created on the device by [`flutter_local_notifications`](https://pub.dev/packages/flutter_local_notifications). No server or Firebase Cloud Messaging is involved.
+
+| Piece | File |
+| --- | --- |
+| Notification text, permission, display, duplicate prevention | `lib/backend/services/stop_notification_service.dart` |
+| Status-bar icon (white on transparent) | `android/app/src/main/res/drawable/ic_stat_framewalk.xml` |
+
+- **Permission** is asked once, when a walk starts. Saying no doesn't block the walk. Re-enable it in Settings > FrameWalk > Notifications.
+- **Duplicates:** each stop is reached once (`RouteProgressTracker`) and notified once per walk. Its notification ID is derived from the walk and stop, so a repeat would replace rather than stack.
+- **Android setup** required by the plugin: core-library desugaring and `compileSdk` 37 in `android/app/build.gradle.kts`, and AGP 9.1.1+ in `android/settings.gradle.kts`. `android/app/src/main/res/raw/keep.xml` stops release builds from removing the notification icon, which Dart only refers to by name.
+- **Tapping a notification** opens the walk screen with a card showing that stop and its prompt (`lib/frontend/navigation/stop_notification_router.dart`). The payload holds only `walkedRouteId` and `stopId`. If the walk screen is already open, the stop is shown there. Otherwise the walk is loaded from Firestore (`WalkTrackingService.resumeWalk`) and tracking carries on, numbering new points after the saved ones. This works the same after FrameWalk was closed, once Firebase has restored the signed-in user. A walk that has since finished or been deleted shows a message instead.
+- **iOS setup:** `AppDelegate.swift` sets the notification-centre delegate. No capability or `Info.plist` change is needed for local notifications. The Push Notifications capability is only for remote push.
+
+## Walk Photos
+
+After a walk is completed, users can add photos to it and tag each one with a prompt from that walk, or with "No prompt". Image files go in Firebase Storage. Their metadata and prompt association go in Firestore.
+
+```
+Firestore: users/{uid}/walks/{walkedRouteId}/photos/{photoId}
+           photoId, userId, walkedRouteId, storagePath, stopId (null = No prompt),
+           uploadedAt, updatedAt, contentType, sizeBytes
+Storage:   users/{uid}/walkedRoutes/{walkedRouteId}/photos/{photoId}
+```
+
+| Piece | File |
+| --- | --- |
+| API for the frontend (`WalkPhotoService`, `PhotoChangeSet`, `PhotoSaveResult`) | `lib/backend/services/walk_photo_service.dart` |
+| Models (`WalkPhoto`, `WalkPrompt`, `PendingPhoto`, `WalkPhotoGallery`) | `lib/models/walk_photo.dart` |
+| Storage access (the only code that uses `firebase_storage`) | `lib/backend/services/photo_storage.dart` |
+| Image type and size checks | `lib/backend/services/image_validation.dart` |
+| Rules | `firestore.rules`, `storage.rules` |
+
+**Associations** come only from the `stopId` the user picks, never from photo time, GPS, EXIF data, or prompt text. Prompts come from the walk's own `WalkedStop`s, so separate walks of the same route never mix.
+
+**Editing flow:** stage edits locally in a `PhotoChangeSet` (`add`, `setStop`, `remove`). Nothing is uploaded until `saveChanges`. That call uploads new files, then writes metadata and association changes in one batch, then processes deletions. If anything fails, `result.remaining` holds exactly what still needs saving.
+
+**Limits:** JPEG, PNG, HEIC/HEIF, and WebP, up to 20 MB, checked by file contents. The backend doesn't recompress photos. To speed up uploads, ask the picker for a smaller image.
+
+**Deploying the rules** (Storage must be enabled in the Firebase console first). On the first deploy, the CLI offers to let Storage rules read Firestore. Accept, because `storage.rules` checks that the walk exists and is completed:
+
+```bash
+cd frame_walk
+firebase deploy --only firestore:rules,storage
+```
+
+**Tests:** `test/backend/services/walk_photo_service_test.dart` uses fakes and runs with `flutter test`. `integration_test/walk_photo_service_emulator_test.dart` runs the real SDKs against the Firebase emulators (needs Java 21+) on a `demo-` project, so it never touches the real one:
+
+```bash
+cd frame_walk
+firebase emulators:exec --project demo-framewalk --only auth,firestore,storage \
+  "flutter test integration_test/walk_photo_service_emulator_test.dart -d <device-id>"
+```
+
+**Test UI (temporary, for the frontend team to replace):** Activity > Previous Walks lists completed walks (`lib/frontend/widgets/completed_walks_list.dart`). Tapping one opens `walk_gallery_page.dart`, which shows photos grouped by prompt plus "No prompt". **Add photos** opens `walk_photo_editor_page.dart`, where you pick, tag, and remove photos, then Save, with progress and retry. These screens only call `WalkPhotoService`, so they can be restyled or rewritten without backend changes. `image_picker` is wrapped in `lib/frontend/utils/photo_picker.dart`, and thumbnails load lazily through `lib/frontend/widgets/walk_photo_thumbnail.dart`.
+
+## Links
+
+- [Living Document](https://docs.google.com/document/d/1lYug-M3YyP1dTDqYPlPpnL4UAtH1hgJSdiU_M_lnueI/edit?tab=t.0)
+- [Figma](https://www.figma.com/design/9afJm17FYCXVwcnU6hJhCi/CSE-403?node-id=0-1&m=dev&t=1FsT888g7EucfzPl-1)
+   - Each test() call should contain expect(a, b) calls with two parameters passed in (a, b). The first (a) should be the actual value where the second (b) is the expected value. 
