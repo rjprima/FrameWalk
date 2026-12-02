@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
-import '../../models/mock_route_data.dart';
 import '../../backend/services/route_manager.dart';
 import '../../backend/providers/route_provider.dart';
 import '../theme/app_theme.dart';
@@ -31,6 +30,8 @@ class _MapPageState extends State<MapPage> {
   String _scenery = RouteProvider.anyScenery;
   String? _selectedId; // id of the selected route only, the route itself lives in RouteProvider
 
+  static const LatLng _defaultMapCenter = LatLng(47.655, -122.305);
+
   // Returns a list of WalkingRoute's to show on the map
   List<WalkingRoute> _visibleRoutes(RouteProvider provider) => provider
       .search(
@@ -39,8 +40,8 @@ class _MapPageState extends State<MapPage> {
         distance: _distance,
         scenery: _scenery,
       )
-      // checks that the mock route data has route points for the route r
-      .where((r) => MockRouteData.getRoutePoints(r.id).isNotEmpty)
+      // checks that the route data has route points for the route
+      .where((route) => route.path.isNotEmpty)
       .toList();
 
   @override
@@ -118,11 +119,11 @@ class _MapPageState extends State<MapPage> {
   }
 
   Set<Marker> _routeEndpointMarkers(WalkingRoute route) {
-    final points = MockRouteData.getRoutePoints(route.id);
+    final points = route.path;
     if (points.isEmpty) return {};
+
     final isLoop = points.first == points.last;
-    // A loop starts and ends at the same coordinate. One combined label
-    // avoids two overlapping markers and preserves the route geometry.
+
     return {
       Marker(
         markerId: MarkerId('${route.id}-start'),
@@ -183,7 +184,7 @@ class _MapPageState extends State<MapPage> {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
-    final points = MockRouteData.getRoutePoints(route.id);
+    final points = route.path;
     if (points.isEmpty) return;
     var south = points.first.latitude;
     var north = south;
@@ -322,7 +323,7 @@ class _MapPageState extends State<MapPage> {
                   children: [
                     GoogleMap(
                       initialCameraPosition: const CameraPosition(
-                        target: MockRouteData.uwCampus,
+                        target: _defaultMapCenter,
                         zoom: 15,
                       ),
                       onMapCreated: (controller) => _mapController = controller,
@@ -339,7 +340,7 @@ class _MapPageState extends State<MapPage> {
                         for (final route in selectedRoutes)
                           Polyline(
                             polylineId: PolylineId(route.id),
-                            points: MockRouteData.getRoutePoints(route.id),
+                            points: route.path,
                             color: AppTheme.teal,
                             width: 6,
                             zIndex: 2,
@@ -353,16 +354,10 @@ class _MapPageState extends State<MapPage> {
                       },
                       circles: {
                         for (final route in selectedRoutes)
-                          for (
-                            var i = 1;
-                            i <
-                                MockRouteData.getRoutePoints(route.id).length -
-                                    1;
-                            i++
-                          )
+                          for (var i = 1; i < route.path.length - 1; i++)
                             Circle(
                               circleId: CircleId('${route.id}-$i'),
-                              center: MockRouteData.getRoutePoints(route.id)[i],
+                              center: route.path[i],
                               radius: 7,
                               fillColor: Colors.white,
                               strokeColor: AppTheme.teal,
