@@ -26,6 +26,7 @@ class RouteInterface {
       path: routePathData.map((point) => LatLng((point['lat'] as num).toDouble(), (point['lng'] as num).toDouble())).toList(),
       distanceMiles: double.parse(internals['distanceMiles'].toStringAsFixed(2)),
       estimatedMinutes: internals['estimatedMinutes'],
+      sceneryTags: internals['tags'].cast<String>(),
       ));
     }
 
