@@ -36,16 +36,3 @@ class RouteStop {
     longitude: (map['longitude'] as num).toDouble(),
   );
 }
-
-//separates routeStops from points for more accurate routes
-class RouteObj {
-  final String id;
-  final List<RouteStop> routeStops;
-  final List<LatLng> path;
-
-  const RouteObj({
-    required this.id,
-    required this.routeStops,
-    required this.path,
-  });
-}

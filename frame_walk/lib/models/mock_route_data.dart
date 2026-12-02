@@ -350,7 +350,7 @@ class MockRouteData {
   // validates its fields in its constructor. stopIds come from the stop
   // lists above so the two can't drift apart.
   static final List<WalkingRoute> routes = [
-    WalkingRoute(
+    /*WalkingRoute(
       id: '1',
       name: 'Red Square Walk',
       stopIds: redSquareStops.map((s) => s.id).toList(),
@@ -397,7 +397,7 @@ class MockRouteData {
       estimatedMinutes: 25,
       distanceMiles: 1.0,
       sceneryTags: const ['Water', 'Nature'],
-    ),
+    ),*/
   ];
 
   // GET STOPS FOR A ROUTE
