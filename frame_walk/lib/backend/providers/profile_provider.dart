@@ -120,10 +120,64 @@ class ProfileProvider extends ChangeNotifier {
       _setStatus(ProfileStatus.error);
       return;
     }
-    _account = account;
+
+    // Picks up an email change the user confirmed from the link Firebase
+    // sent. If it can't be checked now (offline), the stored email is shown
+    // and checked again on the next refresh.
+    var synced = account;
+    try {
+      synced = await _authService.syncAccountEmail(account);
+    } on AuthFailure catch (failure) {
+      // The session ended and the user was signed out; the sign-out reloads
+      // this provider as signed out. Kept in [sessionEndedMessage] so the
+      // signed-out screen can explain why.
+      _sessionEndedMessage = failure.message;
+      if (load != _loadCount) return;
+      _clearData();
+      _setStatus(ProfileStatus.signedOut);
+      return;
+    } catch (_) {}
+    if (load != _loadCount) return;
+    _sessionEndedMessage = null;
+    _account = synced;
     _walkedRoutes = walks;
     _setStatus(ProfileStatus.loaded);
   }
+
+  // Why the user was signed out, when FrameWalk signed them out because
+  // Firebase ended their session (as it does after an email change). Unlike
+  // [errorMessage], it survives the reload that the sign-out triggers.
+  String? get sessionEndedMessage => _sessionEndedMessage;
+  String? _sessionEndedMessage;
+
+  // Returns [sessionEndedMessage] and clears it, so it's shown only once.
+  String? takeSessionEndedMessage() {
+    final message = _sessionEndedMessage;
+    _sessionEndedMessage = null;
+    return message;
+  }
+
+  // For the Edit Account page. Each throws AuthFailure with a message to show.
+
+  // Sends a confirmation link to [newEmail]. The email shown here changes
+  // only after the user opens that link (picked up by [refresh]), so the UI
+  // should say to check their inbox rather than that the email changed.
+  Future<void> requestEmailChange({
+    required String currentPassword,
+    required String newEmail,
+  }) => _authService.requestEmailChange(
+    currentPassword: currentPassword,
+    newEmail: newEmail,
+  );
+
+  // Changes the password immediately. No profile data changes.
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) => _authService.changePassword(
+    currentPassword: currentPassword,
+    newPassword: newPassword,
+  );
 
   void _clearData() {
     _account = null;

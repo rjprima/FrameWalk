@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frame_walk/backend/providers/profile_provider.dart';
@@ -509,6 +510,116 @@ void main() {
 
       expect(provider.status, ProfileStatus.signedOut);
       expect(provider.account, isNull);
+    });
+  });
+
+  group('profile editing', () {
+    // Signed in after the user confirmed a change to [authEmail]. Each test
+    // uses its own email: mock_exceptions matches users by value, so errors
+    // set up for one user would otherwise reach other tests.
+    MockUser signInWithEmail(String authEmail) {
+      final user = MockUser(uid: uid, email: authEmail);
+      auth = MockFirebaseAuth(signedIn: true, mockUser: user);
+      return user;
+    }
+
+    test('refresh picks up a confirmed email change', () async {
+      await seedAccount(firestore, routesCompleted: 3, photosTaken: 4);
+      signInWithEmail('confirmed@example.com');
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.loaded);
+      expect(provider.email, 'confirmed@example.com');
+      expect(provider.routesCompleted, 3);
+      expect(provider.photosUploaded, 4);
+      final saved = await firestore.collection('users').doc(uid).get();
+      expect(saved.data()!['email'], 'confirmed@example.com');
+      expect(saved.data()!['username'], 'walker');
+    });
+
+    test('a session ended by an email change shows as signed out', () async {
+      await seedAccount(firestore);
+      final user = signInWithEmail('ended@example.com');
+      whenCalling(Invocation.method(#reload, null))
+          .on(user)
+          .thenThrow(FirebaseAuthException(code: 'user-token-expired'));
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.signedOut);
+      expect(provider.account, isNull);
+      expect(auth.currentUser, isNull);
+    });
+
+    test('offline, the stored email is shown and nothing is written', () async {
+      await seedAccount(firestore);
+      final user = signInWithEmail('offline@example.com');
+      whenCalling(Invocation.method(#reload, null))
+          .on(user)
+          .thenThrow(FirebaseAuthException(code: 'network-request-failed'));
+      final provider = makeProvider();
+
+      await provider.refresh();
+
+      expect(provider.status, ProfileStatus.loaded);
+      expect(provider.email, email);
+      final saved = await firestore.collection('users').doc(uid).get();
+      expect(saved.data()!['email'], email);
+    });
+
+    test('requesting an email change keeps the current email', () async {
+      await seedAccount(firestore);
+      final provider = makeProvider();
+      await provider.refresh();
+
+      await provider.requestEmailChange(
+        currentPassword: 'password123',
+        newEmail: 'new@example.com',
+      );
+      await provider.refresh();
+
+      expect(provider.email, email);
+    });
+
+    test('changing the password leaves the profile as it was', () async {
+      await seedAccount(firestore, routesCompleted: 1);
+      final provider = makeProvider();
+      await provider.refresh();
+
+      await provider.changePassword(
+        currentPassword: 'password123',
+        newPassword: 'newPassword456',
+      );
+      await provider.refresh();
+
+      expect(provider.email, email);
+      expect(provider.routesCompleted, 1);
+    });
+
+    test('failures reach the UI as AuthFailure', () async {
+      await seedAccount(firestore);
+      final user = signInWithEmail('wrongpassword@example.com');
+      whenCalling(Invocation.method(#reauthenticateWithCredential, null))
+          .on(user)
+          .thenThrow(FirebaseAuthException(code: 'invalid-credential'));
+      final provider = makeProvider();
+
+      await expectLater(
+        provider.changePassword(
+          currentPassword: 'wrong',
+          newPassword: 'newPassword456',
+        ),
+        throwsA(
+          isA<AuthFailure>().having(
+            (f) => f.message,
+            'message',
+            'Your current password is incorrect.',
+          ),
+        ),
+      );
     });
   });
 }

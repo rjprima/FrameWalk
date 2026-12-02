@@ -14,6 +14,14 @@ class UserAccount {
     this.photosTaken = 0,
   });
 
+  UserAccount copyWith({String? email}) => UserAccount(
+    uid: uid,
+    username: username,
+    email: email ?? this.email,
+    routesCompleted: routesCompleted,
+    photosTaken: photosTaken,
+  );
+
   Map<String, dynamic> toMap() {
     return {
       'username': username,

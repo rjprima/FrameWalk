@@ -59,15 +59,22 @@ class AccountPage extends StatelessWidget {
                       ),
                       onPressed: account == null
                           ? null
-                          : () => Navigator.push<void>(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => EditAccountPage(
-                                  username: account.username,
-                                  email: account.email,
+                          : () async {
+                              await Navigator.push<void>(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => EditAccountPage(
+                                    username: account.username,
+                                    email: account.email,
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                              // Picks up an email change confirmed while the
+                              // page was open, e.g. from another device.
+                              if (context.mounted) {
+                                context.read<ProfileProvider>().refresh();
+                              }
+                            },
                       icon: const Icon(Icons.edit_outlined, size: 18),
                       label: const Text(
                         'Edit Account',

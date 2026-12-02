@@ -112,7 +112,9 @@ void main() {
     final app = await Firebase.initializeApp(
       name: 'emulator-test',
       options: const FirebaseOptions(
-        apiKey: 'demo-key',
+        // Not a real key. The iOS SDK only accepts keys shaped like one: 39
+        // characters, starting with A.
+        apiKey: 'Ademo-key-for-the-firebase-emulators-00',
         appId: '1:952755882028:ios:3487de7547042a9c87e989',
         messagingSenderId: '952755882028',
         projectId: projectId,

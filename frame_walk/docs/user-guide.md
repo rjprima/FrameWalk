@@ -74,6 +74,8 @@ Upon agreeing to location permissions, you’ll see your location, the route sto
 
 The account page shows account information (username and email), the number of routes completed, the number of photos taken, and a button to log out.
 
+To change your email or password, tap **Edit Account**. Both changes ask for your current password. A new password works right away. For a new email, FrameWalk sends a confirmation link to that address, and your email only changes once you open the link. After that you may be asked to log in again, this time with your new email. Your username can't be changed.
+
 ## Filing a Bug Report
 If you find an issue while using FrameWalk, contact us via email. Please include the issue you encountered, the expected behavior, and what steps led to your issue if possible. Our emails are listed below:
 
