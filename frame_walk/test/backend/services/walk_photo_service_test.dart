@@ -799,4 +799,116 @@ void main() {
       expect(await photosTaken(), isNull);
     });
   });
+
+  // Used by account deletion (AuthService.deleteAccount).
+  group('deleteAllPhotos', () {
+    Matcher failsWith(PhotoErrorCode code) =>
+        throwsA(isA<PhotoFailure>().having((f) => f.code, 'code', code));
+
+    test("removes every file and record of the walk, including files with "
+        "no record, and nothing of other walks", () async {
+      await seedWalk('walk-a');
+      await seedWalk('walk-b');
+      await service.uploadPhotos('walk-a', [
+        service.preparePhoto(jpeg(), stopId: 'red_1'),
+        service.preparePhoto(jpeg()),
+      ]);
+      final [other] = await service.uploadPhotos('walk-b', [
+        service.preparePhoto(jpeg()),
+      ]);
+      final orphan = pathOf('walk-a', 'orphan');
+      storage.files[orphan] = storage.files.values.first;
+
+      await service.deleteAllPhotos('walk-a');
+
+      expect(await photoDocs('walk-a'), isEmpty);
+      expect(storage.files.keys, [other.storagePath]);
+      expect(storage.deleteCalls, contains(orphan));
+      expect(await photoDocs('walk-b'), hasLength(1));
+    });
+
+    test('a file that cannot be deleted keeps every record, so trying '
+        'again finds it', () async {
+      await seedWalk('walk-a');
+      final [stuck, _] = await service.uploadPhotos('walk-a', [
+        service.preparePhoto(jpeg()),
+        service.preparePhoto(jpeg()),
+      ]);
+      storage.failDeletes.add(stuck.storagePath);
+
+      await expectLater(
+        service.deleteAllPhotos('walk-a'),
+        failsWith(PhotoErrorCode.deleteFailed),
+      );
+      expect(await photoDocs('walk-a'), hasLength(2));
+      expect(storage.files.keys, [stuck.storagePath]);
+
+      storage.failDeletes.clear();
+      await service.deleteAllPhotos('walk-a');
+      expect(await photoDocs('walk-a'), isEmpty);
+      expect(storage.files, isEmpty);
+    });
+
+    test('a folder that cannot be listed deletes nothing', () async {
+      await seedWalk('walk-a');
+      await service.uploadPhotos('walk-a', [service.preparePhoto(jpeg())]);
+      storage.failLists.add('users/$uid/walkedRoutes/walk-a/photos');
+
+      await expectLater(
+        service.deleteAllPhotos('walk-a'),
+        failsWith(PhotoErrorCode.deleteFailed),
+      );
+      expect(storage.deleteCalls, isEmpty);
+      expect(await photoDocs('walk-a'), hasLength(1));
+    });
+
+    test('a failed Firestore write keeps the records, and trying again '
+        'finishes', () async {
+      await seedWalk('walk-a');
+      await service.uploadPhotos('walk-a', [service.preparePhoto(jpeg())]);
+      firestore.failBatchCommits = 1;
+
+      await expectLater(
+        service.deleteAllPhotos('walk-a'),
+        failsWith(PhotoErrorCode.deleteFailed),
+      );
+      expect(await photoDocs('walk-a'), hasLength(1));
+
+      await service.deleteAllPhotos('walk-a');
+      expect(await photoDocs('walk-a'), isEmpty);
+    });
+
+    test('an active walk with no photos, or deleting twice, is fine', () async {
+      await seedWalk('walk-now', status: WalkStatus.active);
+      await service.deleteAllPhotos('walk-now');
+      await service.deleteAllPhotos('walk-now');
+      expect(storage.deleteCalls, isEmpty);
+    });
+
+    test("only ever reaches the signed-in user's own photos", () async {
+      await seedWalk('walk-x', userId: otherUid);
+      final otherService = serviceFor(
+        MockFirebaseAuth(signedIn: true, mockUser: MockUser(uid: otherUid)),
+      );
+      final [theirs] = await otherService.uploadPhotos('walk-x', [
+        otherService.preparePhoto(jpeg()),
+      ]);
+
+      await service.deleteAllPhotos('walk-x');
+
+      expect(await photoDocs('walk-x', userId: otherUid), hasLength(1));
+      expect(storage.files.containsKey(theirs.storagePath), isTrue);
+    });
+
+    test('signed out: nothing happens', () async {
+      await seedWalk('walk-a');
+      await service.uploadPhotos('walk-a', [service.preparePhoto(jpeg())]);
+      await auth.signOut();
+      await expectLater(
+        service.deleteAllPhotos('walk-a'),
+        failsWith(PhotoErrorCode.notSignedIn),
+      );
+      expect(storage.files, hasLength(1));
+    });
+  });
 }

@@ -76,6 +76,8 @@ The account page shows account information (username and email), the number of r
 
 To change your email or password, tap **Edit Account**. Both changes ask for your current password. A new password works right away. For a new email, FrameWalk sends a confirmation link to that address, and your email only changes once you open the link. After that you may be asked to log in again, this time with your new email. Your username can't be changed.
 
+To delete your account, tap **Edit Account**, then **Delete Account** at the bottom of the page. Enter your password to confirm. This permanently deletes your account, uploaded photos, walking and location history, username, email, and statistics, plus the saved routes on that device. It can't be undone. Photos stored on your phone aren't affected. When it's done, you're returned to the landing page. If deletion is interrupted, for example by losing your connection, the Account page shows **Finish deleting your account**. Tap it and enter your password again to finish.
+
 ## Filing a Bug Report
 If you find an issue while using FrameWalk, contact us via email. Please include the issue you encountered, the expected behavior, and what steps led to your issue if possible. Our emails are listed below:
 

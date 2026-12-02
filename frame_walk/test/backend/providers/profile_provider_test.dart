@@ -15,6 +15,9 @@ import 'package:frame_walk/models/walk_photo.dart';
 import 'package:frame_walk/models/walked_route.dart';
 import 'package:mock_exceptions/mock_exceptions.dart';
 
+import '../../fakes/account_fixtures.dart';
+import '../../fakes/fake_bookmark_store.dart';
+import '../../fakes/fake_deletable_user.dart';
 import '../../fakes/fake_photo_storage.dart';
 
 const uid = 'user-1';
@@ -944,6 +947,136 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('account deletion', () {
+    late FakeFirebaseFirestore firestore;
+    late FakePhotoStorage storage;
+    late FakeBookmarkStore bookmarks;
+    late FakeDeletableUser user;
+    late MockFirebaseAuth auth;
+    late SeededAccount seeded;
+    late ProfileProvider provider;
+
+    setUp(() async {
+      firestore = FakeFirebaseFirestore();
+      storage = FakePhotoStorage();
+      bookmarks = FakeBookmarkStore()..data[uid] = ['red'];
+      user = FakeDeletableUser(uid: uid, email: email);
+      auth = MockFirebaseAuth(signedIn: true, mockUser: user);
+      seeded = await seedAccountData(
+        firestore,
+        storage,
+        uid: uid,
+        username: 'walker',
+      );
+      final walks = WalkRepository(firestore: firestore);
+      provider = ProfileProvider(
+        authService: AuthService(
+          auth: auth,
+          firestore: firestore,
+          walkRepository: walks,
+          photoService: WalkPhotoService(
+            auth: auth,
+            firestore: firestore,
+            storage: storage,
+            walkRepository: walks,
+          ),
+          bookmarkStore: bookmarks,
+        ),
+        walkRepository: walks,
+        listenToAuthChanges: false,
+      );
+      await provider.refresh();
+    });
+
+    tearDown(() => provider.dispose());
+
+    test('clears everything it held about the account', () async {
+      expect(provider.username, 'walker');
+      expect(provider.walkedRoutes, isNotEmpty);
+
+      await provider.deleteAccount(currentPassword: 'password123');
+
+      expect(provider.status, ProfileStatus.signedOut);
+      expect(provider.account, isNull);
+      expect(provider.walkedRoutes, isEmpty);
+      expect(provider.photosUploaded, 0);
+      expect(provider.routesCompleted, 0);
+      expect(provider.isDeletingAccount, isFalse);
+      expect(provider.accountDeletionPending, isFalse);
+      expect(auth.currentUser, isNull);
+      expect(storage.files, isEmpty);
+    });
+
+    test('a wrong password keeps the profile as it was', () async {
+      await expectLater(
+        provider.deleteAccount(currentPassword: 'wrong'),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(provider.username, 'walker');
+      expect(provider.accountDeletionPending, isFalse);
+      expect(provider.isDeletingAccount, isFalse);
+    });
+
+    test('an unfinished deletion shows as pending until finished', () async {
+      storage.failDeletes.add(seeded.photoPaths.first);
+      await expectLater(
+        provider.deleteAccount(currentPassword: 'password123'),
+        throwsA(isA<AccountDeletionFailure>()),
+      );
+      await pumpEventQueue();
+      expect(provider.accountDeletionPending, isTrue);
+
+      storage.failDeletes.clear();
+      await provider.deleteAccount(currentPassword: 'password123');
+      expect(provider.status, ProfileStatus.signedOut);
+      expect(provider.accountDeletionPending, isFalse);
+    });
+
+    test('signed in with the data already deleted shows as pending', () async {
+      user.deleteErrorCode = 'requires-recent-login';
+      await expectLater(
+        provider.deleteAccount(currentPassword: 'password123'),
+        throwsA(
+          isA<AccountDeletionFailure>().having(
+            (f) => f.dataDeleted,
+            'dataDeleted',
+            isTrue,
+          ),
+        ),
+      );
+      // As after restarting the app: only the reload's view is left.
+      final reloaded = ProfileProvider(
+        authService: AuthService(auth: auth, firestore: firestore),
+        walkRepository: WalkRepository(firestore: firestore),
+        listenToAuthChanges: false,
+      );
+      addTearDown(reloaded.dispose);
+      await reloaded.refresh();
+      expect(reloaded.account, isNull);
+      expect(reloaded.accountDeletionPending, isTrue);
+    });
+
+    test('a second request while one runs joins it', () async {
+      user.hold = Completer<void>();
+      final first = provider.deleteAccount(currentPassword: 'password123');
+      expect(provider.isDeletingAccount, isTrue);
+      final second = provider.deleteAccount(currentPassword: 'password123');
+      user.hold!.complete();
+      await Future.wait([first, second]);
+      expect(user.reauthCount, 1);
+      expect(user.deleteCount, 1);
+    });
+
+    test('a reload that was running for the deleted account does not bring '
+        'it back', () async {
+      final reloading = provider.refresh();
+      await provider.deleteAccount(currentPassword: 'password123');
+      await reloading;
+      expect(provider.account, isNull);
+      expect(provider.status, ProfileStatus.signedOut);
     });
   });
 }

@@ -19,6 +19,9 @@ class FakePhotoStorage implements PhotoStorage {
   final Set<String> failUploads = {};
   final Set<String> failDeletes = {};
 
+  // Folders whose listing fails with a network-style error.
+  final Set<String> failLists = {};
+
   // Makes every upload fail, for when the photo ID isn't known in advance.
   bool failAllUploads = false;
 
@@ -52,6 +55,20 @@ class FakePhotoStorage implements PhotoStorage {
     if (files.remove(path) == null) {
       throw const PhotoStorageException('object-not-found', 'missing');
     }
+  }
+
+  @override
+  Future<List<String>> list(String folder) async {
+    if (failLists.contains(folder)) {
+      throw const PhotoStorageException('unknown', 'offline');
+    }
+    final prefix = '$folder/';
+    return [
+      for (final path in files.keys)
+        if (path.startsWith(prefix) &&
+            !path.substring(prefix.length).contains('/'))
+          path,
+    ];
   }
 
   @override

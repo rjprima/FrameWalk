@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -7,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frame_walk/backend/providers/profile_provider.dart';
 import 'package:frame_walk/backend/services/auth_service.dart';
+import 'package:frame_walk/backend/services/walk_photo_service.dart';
 import 'package:frame_walk/backend/services/walk_repository.dart';
 import 'package:frame_walk/frontend/screens/account_page.dart';
 import 'package:frame_walk/frontend/screens/auth_gate.dart';
@@ -14,6 +17,11 @@ import 'package:frame_walk/frontend/screens/edit_account_page.dart';
 import 'package:frame_walk/frontend/screens/landing_page.dart';
 import 'package:mock_exceptions/mock_exceptions.dart';
 import 'package:provider/provider.dart';
+
+import '../../fakes/account_fixtures.dart';
+import '../../fakes/fake_bookmark_store.dart';
+import '../../fakes/fake_deletable_user.dart';
+import '../../fakes/fake_photo_storage.dart';
 
 const email = 'walker@example.com';
 
@@ -565,6 +573,272 @@ void main() {
       findsOneWidget,
     );
     expect(profile.sessionEndedMessage, isNull);
+  });
+
+  // Through AuthGate, so the sign-out and navigation after deleting are the
+  // app's own.
+  group('deleting the account', () {
+    const deleterId = 'deleter';
+    late FakeFirebaseFirestore db;
+    late FakePhotoStorage storage;
+    late FakeBookmarkStore bookmarks;
+    late FakeDeletableUser deleter;
+    late MockFirebaseAuth deleterAuth;
+    late AuthService accounts;
+    late ProfileProvider deleterProfile;
+    late SeededAccount seeded;
+
+    setUp(() async {
+      db = FakeFirebaseFirestore();
+      storage = FakePhotoStorage();
+      bookmarks = FakeBookmarkStore()..data[deleterId] = ['red'];
+      deleter = FakeDeletableUser(uid: deleterId, email: 'deleter@example.com');
+      deleterAuth = MockFirebaseAuth(signedIn: true, mockUser: deleter);
+      final walks = WalkRepository(firestore: db);
+      accounts = AuthService(
+        auth: deleterAuth,
+        firestore: db,
+        walkRepository: walks,
+        photoService: WalkPhotoService(
+          auth: deleterAuth,
+          firestore: db,
+          storage: storage,
+          walkRepository: walks,
+        ),
+        bookmarkStore: bookmarks,
+      );
+      seeded = await seedAccountData(
+        db,
+        storage,
+        uid: deleterId,
+        username: 'deleter',
+      );
+      deleterProfile = ProfileProvider(
+        authService: accounts,
+        walkRepository: walks,
+        listenToAuthChanges: false,
+      );
+    });
+
+    tearDown(() => deleterProfile.dispose());
+
+    Future<void> openApp(WidgetTester tester) async {
+      await tester.runAsync(deleterProfile.refresh);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ProfileProvider>.value(
+          value: deleterProfile,
+          child: MaterialApp(
+            home: AuthGate(
+              authService: accounts,
+              signedInChild: Scaffold(body: AccountPage(authService: accounts)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Finder deleteButton() =>
+        find.widgetWithText(OutlinedButton, 'Delete Account');
+
+    Future<void> openDialog(WidgetTester tester) async {
+      await openApp(tester);
+      await tester.tap(find.text('Edit Account'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(deleteButton());
+      await tester.tap(deleteButton());
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> submit(WidgetTester tester, String typed) async {
+      final dialogField = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(dialogField, typed);
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete account'));
+    }
+
+    // Lets the fake Firebase work finish, then the UI settle.
+    Future<void> finish(WidgetTester tester) async {
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<bool> accountExists() async =>
+        (await db.doc('users/$deleterId').get()).exists;
+
+    void expectDialogIsTheOpenScreen(WidgetTester tester) {
+      final title = tester.element(find.text('Delete account?'));
+      expect(ModalRoute.of(title)!.isCurrent, isTrue);
+    }
+
+    testWidgets('Edit Account has a separate Delete Account action in the '
+        'error color', (tester) async {
+      await openApp(tester);
+      await tester.tap(find.text('Edit Account'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(deleteButton());
+
+      final error = Theme.of(tester.element(deleteButton())).colorScheme.error;
+      final style = tester.widget<OutlinedButton>(deleteButton()).style!;
+      expect(style.foregroundColor!.resolve({}), error);
+      expect(style.side!.resolve({})!.color, error);
+      // The email and password actions are unchanged.
+      expect(find.byType(ElevatedButton), findsNWidgets(2));
+      expect(
+        tester.getSemantics(deleteButton()).flagsCollection.isButton,
+        isTrue,
+      );
+    });
+
+    testWidgets('the dialog explains what is deleted; Cancel deletes nothing', (
+      tester,
+    ) async {
+      await openDialog(tester);
+
+      expect(find.text('Delete account?'), findsOneWidget);
+      expect(find.textContaining('permanently deletes'), findsOneWidget);
+      expect(find.textContaining('uploaded photos'), findsOneWidget);
+      expect(
+        find.textContaining('walking and location history'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('username, email'), findsOneWidget);
+      expect(find.textContaining("can't be undone"), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete account?'), findsNothing);
+      expect(find.byType(EditAccountPage), findsOneWidget);
+      expect(deleter.reauthCount, 0);
+      expect(await accountExists(), isTrue);
+      expect(storage.files, hasLength(SeededAccount.fileCount));
+    });
+
+    testWidgets('the password is required before anything happens', (
+      tester,
+    ) async {
+      await openDialog(tester);
+      await submit(tester, '');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Please enter your password'), findsOneWidget);
+      expect(deleter.reauthCount, 0);
+    });
+
+    testWidgets('a wrong password is explained and nothing is deleted', (
+      tester,
+    ) async {
+      await openDialog(tester);
+      await submit(tester, 'not-my-password');
+      await finish(tester);
+
+      expect(find.text('Your current password is incorrect.'), findsOneWidget);
+      expectDialogIsTheOpenScreen(tester);
+      expect(await accountExists(), isTrue);
+      expect(storage.files, hasLength(SeededAccount.fileCount));
+      expect(deleter.wasDeleted, isFalse);
+    });
+
+    testWidgets('while deleting: progress shows, and it cannot be cancelled, '
+        'dismissed, or submitted twice', (tester) async {
+      await openDialog(tester);
+      deleter.hold = Completer<void>();
+
+      await submit(tester, 'password123');
+      await tester.pump();
+
+      expect(find.text('Deleting your account...'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancel'))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Delete account'),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      // Neither Back nor tapping outside closes it. (Long pumps: a closing
+      // dialog would be gone by then; the spinner never settles.)
+      await tester.binding.handlePopRoute();
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expectDialogIsTheOpenScreen(tester);
+
+      deleter.hold!.complete();
+      await finish(tester);
+      expect(deleter.reauthCount, 1);
+      expect(deleter.deleteCount, 1);
+    });
+
+    testWidgets('success: the landing page, signed out, and nothing of the '
+        'account kept', (tester) async {
+      await openDialog(tester);
+      await submit(tester, 'password123');
+      await finish(tester);
+
+      expect(find.byType(LandingPage), findsOneWidget);
+      expect(find.byType(EditAccountPage), findsNothing);
+      expect(find.byType(AccountPage), findsNothing);
+      expect(find.text('Your account has been deleted.'), findsOneWidget);
+      expect(deleterAuth.currentUser, isNull);
+      expect(deleterProfile.account, isNull);
+      expect(deleterProfile.walkedRoutes, isEmpty);
+      expect(bookmarks.data.containsKey(deleterId), isFalse);
+      expect(await accountDocuments(db, seeded), isEmpty);
+      expect(storage.files, isEmpty);
+    });
+
+    testWidgets('a failure is shown and the account stays; trying again '
+        'finishes', (tester) async {
+      await openDialog(tester);
+      storage.failDeletes.add(seeded.photoPaths.first);
+
+      await submit(tester, 'password123');
+      await finish(tester);
+
+      expect(find.textContaining('not fully deleted'), findsOneWidget);
+      expectDialogIsTheOpenScreen(tester);
+      expect(deleterAuth.currentUser, isNotNull);
+      expect(deleter.wasDeleted, isFalse);
+
+      // The password field was cleared; it's typed again to retry.
+      storage.failDeletes.clear();
+      await submit(tester, 'password123');
+      await finish(tester);
+
+      expect(find.byType(LandingPage), findsOneWidget);
+      expect(storage.files, isEmpty);
+    });
+
+    testWidgets('after an interrupted deletion, the Account page offers to '
+        'finish it', (tester) async {
+      await db.doc('users/$deleterId').update({
+        'deletionRequestedAt': Timestamp.now(),
+      });
+      await openApp(tester);
+
+      expect(find.text("Your account wasn't fully deleted."), findsOneWidget);
+      await tester.tap(find.text('Finish deleting your account'));
+      await tester.pumpAndSettle();
+      await submit(tester, 'password123');
+      await finish(tester);
+
+      expect(find.byType(LandingPage), findsOneWidget);
+      expect(await accountExists(), isFalse);
+    });
   });
 }
 

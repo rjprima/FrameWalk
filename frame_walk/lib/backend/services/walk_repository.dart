@@ -141,8 +141,18 @@ class WalkRepository {
 
   // Removes a cancelled walk and its location history. A cancelled walk was
   // never a Walked-Route, and its GPS trail shouldn't be kept.
-  Future<void> deleteWalk(WalkedRoute walk) async {
-    final points = await _points(walk.userId, walk.id).get();
+  Future<void> deleteWalk(WalkedRoute walk) =>
+      deleteWalkById(walk.userId, walk.id);
+
+  // Deletes a walk's location history and then the walk, by ID. Also used by
+  // account deletion (AuthService.deleteAccount), which must reach every walk,
+  // completed or not, after removing its photos with WalkPhotoService.
+  // Firestore doesn't delete subcollections with their document, so the
+  // points go first; the walk goes last, so an interrupted run can be
+  // repeated and still find what's left. Completed walks can only be deleted
+  // once the account is marked for deletion (firestore.rules).
+  Future<void> deleteWalkById(String userId, String walkId) async {
+    final points = await _points(userId, walkId).get();
     final refs = points.docs.map((doc) => doc.reference).toList();
     for (var start = 0; start < refs.length; start += _maxPointsPerBatch) {
       final end = (start + _maxPointsPerBatch).clamp(0, refs.length);
@@ -152,7 +162,14 @@ class WalkRepository {
       }
       await batch.commit();
     }
-    await _walkDoc(walk).delete();
+    await _walks(userId).doc(walkId).delete();
+  }
+
+  // The IDs of all of the user's walks, active and completed, for account
+  // deletion. Only IDs, so a walk whose data no longer parses is still found.
+  Future<List<String>> fetchAllWalkIds(String userId) async {
+    final snapshot = await _walks(userId).get();
+    return [for (final doc in snapshot.docs) doc.id];
   }
 
   Future<WalkedRoute?> fetchWalk(String userId, String walkId) async {

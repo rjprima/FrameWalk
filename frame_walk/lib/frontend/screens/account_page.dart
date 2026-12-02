@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../backend/providers/profile_provider.dart';
 import '../../backend/services/auth_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/delete_account_dialog.dart';
 import 'edit_account_page.dart';
 
 // the account page, displaying the user's information and statistics and a button to log out
@@ -48,6 +49,27 @@ class AccountPage extends StatelessWidget {
                   ),
 
                   const SizedBox(height: 24),
+
+                  // An earlier account deletion stopped partway (e.g.
+                  // offline). Shown even if the account couldn't be loaded,
+                  // since its document may already be deleted.
+                  if (profile.accountDeletionPending) ...[
+                    Text(
+                      "Your account wasn't fully deleted.",
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.error,
+                        padding: EdgeInsets.zero,
+                      ),
+                      onPressed: profile.isDeletingAccount
+                          ? null
+                          : () => deleteAccountWithConfirmation(context),
+                      child: const Text('Finish deleting your account'),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // Uses the same button shape and size as Log Out.
                   SizedBox(

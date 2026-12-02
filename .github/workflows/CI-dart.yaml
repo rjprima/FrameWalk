@@ -8,6 +8,10 @@ on:
       - 'frame_walk/pubspec.yaml'
       - 'frame_walk/pubspec.lock'
       - 'frame_walk/analysis_options.yaml'
+      - 'frame_walk/firestore.rules'
+      - 'frame_walk/storage.rules'
+      - 'frame_walk/firebase.json'
+      - 'frame_walk/rules_test/**'
       - '.github/workflows/CI-dart.yaml'
   pull_request:
     paths:
@@ -16,6 +20,10 @@ on:
       - 'frame_walk/pubspec.yaml'
       - 'frame_walk/pubspec.lock'
       - 'frame_walk/analysis_options.yaml'
+      - 'frame_walk/firestore.rules'
+      - 'frame_walk/storage.rules'
+      - 'frame_walk/firebase.json'
+      - 'frame_walk/rules_test/**'
       - '.github/workflows/CI-dart.yaml'
   workflow_dispatch:
 
@@ -43,3 +51,38 @@ jobs:
       - name: Run tests
         run: flutter test
         working-directory: frame_walk
+
+  # Firestore and Storage security rules, tested against the Firebase
+  # emulators (demo project: never touches a real Firebase project).
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frame_walk/rules_test/package-lock.json
+
+      - name: Setup Java (for the emulators)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache emulators
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ hashFiles('frame_walk/rules_test/package-lock.json') }}
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frame_walk/rules_test
+
+      - name: Run rules tests
+        run: npm run test:emulators
+        working-directory: frame_walk/rules_test
