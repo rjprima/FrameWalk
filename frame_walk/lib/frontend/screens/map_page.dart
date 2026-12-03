@@ -21,134 +21,193 @@ class MapPage extends StatefulWidget {
 
 class _MapPageState extends State<MapPage> {
   GoogleMapController? _mapController;
-  BitmapDescriptor? _startIcon;
-  BitmapDescriptor? _endIcon;
-  BitmapDescriptor? _loopIcon;
+
   String _query = '';
   String _duration = RouteProvider.anyDuration;
   String _distance = RouteProvider.anyDistance;
   String _scenery = RouteProvider.anyScenery;
-  String? _selectedId; // id of the selected route only, the route itself lives in RouteProvider
+
+  String? _selectedId;
+
+  // Cache custom marker icons by route ID and name.
+  final Map<String, BitmapDescriptor> _routeIcons = {};
+
+  // Track icon generation to avoid starting duplicate work.
+  final Set<String> _iconsBeingGenerated = {};
 
   static const LatLng _defaultMapCenter = LatLng(47.655, -122.305);
 
-  // Returns a list of WalkingRoute's to show on the map
-  List<WalkingRoute> _visibleRoutes(RouteProvider provider) => provider
-      .search(
-        query: _query,
-        duration: _duration,
-        distance: _distance,
-        scenery: _scenery,
-      )
-      // checks that the route data has route points for the route
-      .where((route) => route.path.isNotEmpty)
-      .toList();
-
-  @override
-  void initState() {
-    super.initState();
-    _createEndpointIcons();
+  // Returns the routes that match the current search and filters.
+  List<WalkingRoute> _visibleRoutes(RouteProvider provider) {
+    return provider
+        .search(
+          query: _query,
+          duration: _duration,
+          distance: _distance,
+          scenery: _scenery,
+        )
+        .where((route) => route.path.isNotEmpty)
+        .toList();
   }
 
-  // Reuse the app colors; render labels once without image assets.
-  Future<void> _createEndpointIcons() async {
-    final start = await _endpointIcon('Start', AppTheme.teal);
-    final end = await _endpointIcon('End', AppTheme.black);
-    final loop = await _endpointIcon('Start / End', AppTheme.teal);
-    if (!mounted) return;
-    setState(() {
-      _startIcon = start;
-      _endIcon = end;
-      _loopIcon = loop;
-    });
+  // Creates a custom marker containing the full route name.
+  Future<BitmapDescriptor> _routeNameIcon(String routeName) async {
+  const markerWidth = 280.0;
+  const horizontalPadding = 18.0;
+  const verticalPadding = 12.0;
+  const pointerHeight = 18.0;
+
+  const textStyle = TextStyle(
+    color: Colors.white,
+    fontSize: 24,
+    fontWeight: FontWeight.bold,
+    height: 1.15,
+  );
+
+  // Constrain the text to a fixed width so longer names wrap.
+  final text = TextPainter(
+    text: TextSpan(
+      text: routeName,
+      style: textStyle,
+    ),
+    textDirection: TextDirection.ltr,
+    textAlign: TextAlign.center,
+    maxLines: 2,
+    ellipsis: null,
+  )..layout(
+      maxWidth: markerWidth - (horizontalPadding * 2),
+    );
+
+  // Calculate marker height based on whether the name wraps.
+  final bodyHeight =
+      text.height + (verticalPadding * 2);
+
+  final totalHeight = bodyHeight + pointerHeight;
+
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+
+  final body = RRect.fromRectAndRadius(
+    Rect.fromLTWH(
+      2,
+      2,
+      markerWidth - 4,
+      bodyHeight - 2,
+    ),
+    const Radius.circular(12),
+  );
+
+  // Teal rounded rectangle.
+  canvas.drawRRect(
+    body,
+    Paint()..color = AppTheme.teal,
+  );
+
+  // White outline.
+  canvas.drawRRect(
+    body,
+    Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3,
+  );
+
+  // Pointer at the bottom.
+  canvas.drawPath(
+    Path()
+      ..moveTo(markerWidth / 2 - 10, bodyHeight - 2)
+      ..lineTo(markerWidth / 2, totalHeight)
+      ..lineTo(markerWidth / 2 + 10, bodyHeight - 2)
+      ..close(),
+    Paint()..color = AppTheme.teal,
+  );
+
+  // Center the text vertically and horizontally.
+  text.paint(
+    canvas,
+    Offset(
+      (markerWidth - text.width) / 2,
+      (bodyHeight - text.height) / 2,
+    ),
+  );
+
+  text.dispose();
+
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(
+    markerWidth.ceil(),
+    totalHeight.ceil(),
+  );
+
+  final bytes = await image.toByteData(
+    format: ui.ImageByteFormat.png,
+  );
+
+  image.dispose();
+  picture.dispose();
+
+  if (bytes == null) {
+    return BitmapDescriptor.defaultMarker;
   }
 
-  Future<BitmapDescriptor> _endpointIcon(String label, Color color) async {
-    final text = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 26,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final width = (text.width + 36).ceil();
-    const height = 76;
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final body = RRect.fromRectAndRadius(
-      Rect.fromLTWH(2, 2, width - 4.0, 58),
-      const Radius.circular(12),
-    );
-    canvas.drawRRect(body, Paint()..color = color);
-    canvas.drawRRect(
-      body,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
-    // The tip marks the actual coordinate, rather than the label's center.
-    canvas.drawPath(
-      Path()
-        ..moveTo(width / 2 - 10, 58)
-        ..lineTo(width / 2, 76)
-        ..lineTo(width / 2 + 10, 58)
-        ..close(),
-      Paint()..color = color,
-    );
-    text.paint(
-      canvas,
-      Offset((width - text.width) / 2, (62 - text.height) / 2),
-    );
-    text.dispose();
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(width, height);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    picture.dispose();
-    if (bytes == null) return BitmapDescriptor.defaultMarker;
-    return BitmapDescriptor.bytes(
-      bytes.buffer.asUint8List(),
-      width: width / 2,
-      height: height / 2,
-    );
+  return BitmapDescriptor.bytes(
+    bytes.buffer.asUint8List(),
+    width: markerWidth / 2,
+    height: totalHeight / 2,
+  );
+}
+
+  // Generates and caches icons for routes that do not have one yet.
+  Future<void> _ensureRouteIcons(List<WalkingRoute> routes) async {
+    for (final route in routes) {
+      final cacheKey = '${route.id}::${route.name}';
+
+      if (_routeIcons.containsKey(cacheKey) ||
+          _iconsBeingGenerated.contains(cacheKey)) {
+        continue;
+      }
+
+      _iconsBeingGenerated.add(cacheKey);
+
+      try {
+        final icon = await _routeNameIcon(route.name);
+
+        if (!mounted) return;
+
+        setState(() {
+          _routeIcons[cacheKey] = icon;
+        });
+      } finally {
+        _iconsBeingGenerated.remove(cacheKey);
+      }
+    }
   }
 
-  Set<Marker> _routeEndpointMarkers(WalkingRoute route) {
-    final points = route.path;
-    if (points.isEmpty) return {};
+  // Creates one name marker at the beginning of each route.
+  Set<Marker> _routeEndpointMarkers(List<WalkingRoute> routes) {
+    final markers = <Marker>{};
 
-    final isLoop = points.first == points.last;
+    for (final route in routes) {
+      if (route.path.isEmpty) continue;
 
-    return {
-      Marker(
-        markerId: MarkerId('${route.id}-start'),
-        position: points.first,
-        icon:
-            (isLoop ? _loopIcon : _startIcon) ??
-            BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
-        infoWindow: InfoWindow(
-          title: '${route.name} — ${isLoop ? 'Start / End' : 'Start'}',
-          snippet: isLoop ? 'This loop returns here.' : 'Begin your walk here.',
-        ),
-        onTap: () => _selectRoute(route),
-      ),
-      if (!isLoop)
+      final cacheKey = '${route.id}::${route.name}';
+      final icon = _routeIcons[cacheKey];
+
+      // Skip the marker temporarily while its custom icon is generated.
+      if (icon == null) continue;
+
+      markers.add(
         Marker(
-          markerId: MarkerId('${route.id}-end'),
-          position: points.last,
-          icon: _endIcon ?? BitmapDescriptor.defaultMarker,
-          infoWindow: InfoWindow(
-            title: '${route.name} — End',
-            snippet: 'Your walk ends here.',
-          ),
+          markerId: MarkerId('${route.id}-name'),
+          position: route.path.first,
+          icon: icon,
+          anchor: const Offset(0.5, 1.0),
           onTap: () => _selectRoute(route),
         ),
-    };
+      );
+    }
+
+    return markers;
   }
 
   @override
@@ -163,14 +222,15 @@ class _MapPageState extends State<MapPage> {
     String? distance,
     String? scenery,
   }) {
-    // uses context.read so that this widget doesn't rebuild when changes happeb
     final provider = context.read<RouteProvider>();
+
     setState(() {
       if (query != null) _query = query;
       if (duration != null) _duration = duration;
       if (distance != null) _distance = distance;
       if (scenery != null) _scenery = scenery;
-      // Deselects a selected route if route filters change to not include it
+
+      // Deselect the route if the new filters exclude it.
       if (!_visibleRoutes(provider).any((r) => r.id == _selectedId)) {
         _selectedId = null;
       }
@@ -179,23 +239,29 @@ class _MapPageState extends State<MapPage> {
 
   Future<void> _selectRoute(WalkingRoute route) async {
     FocusScope.of(context).unfocus();
+
     setState(() => _selectedId = route.id);
+
     // Allow the detail card to lay out before fitting the route to the map.
     await WidgetsBinding.instance.endOfFrame;
+
     if (!mounted) return;
 
     final points = route.path;
     if (points.isEmpty) return;
+
     var south = points.first.latitude;
     var north = south;
     var west = points.first.longitude;
     var east = west;
+
     for (final point in points) {
       if (point.latitude < south) south = point.latitude;
       if (point.latitude > north) north = point.latitude;
       if (point.longitude < west) west = point.longitude;
       if (point.longitude > east) east = point.longitude;
     }
+
     await _mapController?.animateCamera(
       CameraUpdate.newLatLngBounds(
         LatLngBounds(
@@ -209,6 +275,7 @@ class _MapPageState extends State<MapPage> {
 
   Future<void> _showRouteList() async {
     FocusScope.of(context).unfocus();
+
     final chosen = await showModalBottomSheet<WalkingRoute>(
       context: context,
       isScrollControlled: true,
@@ -216,13 +283,13 @@ class _MapPageState extends State<MapPage> {
       showDragHandle: true,
       builder: (sheetContext) => FractionallySizedBox(
         heightFactor: 0.65,
-        // Give the sheet its own snackbar host so confirmations stay visible.
         child: ScaffoldMessenger(
           child: Scaffold(
             backgroundColor: Theme.of(sheetContext).colorScheme.surface,
             body: Consumer<RouteProvider>(
               builder: (context, provider, _) {
                 final routes = _visibleRoutes(provider);
+
                 return Column(
                   children: [
                     Padding(
@@ -257,6 +324,7 @@ class _MapPageState extends State<MapPage> {
                               itemCount: routes.length,
                               itemBuilder: (context, index) {
                                 final route = routes[index];
+
                                 return RouteCard(
                                   route: route,
                                   onTap: () =>
@@ -275,7 +343,10 @@ class _MapPageState extends State<MapPage> {
         ),
       ),
     );
-    if (mounted && chosen != null) RouteInfoPage.open(context, chosen);
+
+    if (mounted && chosen != null) {
+      RouteInfoPage.open(context, chosen);
+    }
   }
 
   @override
@@ -311,14 +382,20 @@ class _MapPageState extends State<MapPage> {
               ),
             ),
           ),
-          // Map + "Browse routes" button.
+
+          // Map + Browse routes button.
           Expanded(
             child: Consumer<RouteProvider>(
               builder: (context, provider, _) {
                 final routes = _visibleRoutes(provider);
-                // Keep endpoints visible for every route, but draw only the
-                // selected route's outline and bend points.
-                final selectedRoutes = routes.where((r) => r.id == _selectedId);
+
+                // Generate any missing route-name icons.
+                _ensureRouteIcons(routes);
+
+                // Draw only the selected route's outline and bend points.
+                final selectedRoutes =
+                    routes.where((r) => r.id == _selectedId);
+
                 return Stack(
                   children: [
                     GoogleMap(
@@ -326,7 +403,9 @@ class _MapPageState extends State<MapPage> {
                         target: _defaultMapCenter,
                         zoom: 15,
                       ),
-                      onMapCreated: (controller) => _mapController = controller,
+                      onMapCreated: (controller) {
+                        _mapController = controller;
+                      },
                       onTap: (_) {
                         FocusScope.of(context).unfocus();
                         setState(() => _selectedId = null);
@@ -335,7 +414,10 @@ class _MapPageState extends State<MapPage> {
                       myLocationButtonEnabled: false,
                       mapToolbarEnabled: false,
                       zoomControlsEnabled: true,
-                      padding: const EdgeInsets.only(top: 44, bottom: 8),
+                      padding: const EdgeInsets.only(
+                        top: 44,
+                        bottom: 8,
+                      ),
                       polylines: {
                         for (final route in selectedRoutes)
                           Polyline(
@@ -348,10 +430,7 @@ class _MapPageState extends State<MapPage> {
                             onTap: () => _selectRoute(route),
                           ),
                       },
-                      markers: {
-                        for (final route in routes)
-                          ..._routeEndpointMarkers(route),
-                      },
+                      markers: _routeEndpointMarkers(routes),
                       circles: {
                         for (final route in selectedRoutes)
                           for (var i = 1; i < route.path.length - 1; i++)
@@ -389,13 +468,18 @@ class _MapPageState extends State<MapPage> {
               },
             ),
           ),
+
           // Selected-route detail card.
           Consumer<RouteProvider>(
             builder: (context, provider, _) {
               final selected = _visibleRoutes(provider)
                   .where((r) => r.id == _selectedId)
                   .firstOrNull;
-              if (selected == null) return const SizedBox.shrink();
+
+              if (selected == null) {
+                return const SizedBox.shrink();
+              }
+
               return ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(context).height * 0.3,
@@ -409,12 +493,14 @@ class _MapPageState extends State<MapPage> {
                         child: IconButton(
                           tooltip: 'Close route details',
                           icon: const Icon(Icons.close),
-                          onPressed: () => setState(() => _selectedId = null),
+                          onPressed: () =>
+                              setState(() => _selectedId = null),
                         ),
                       ),
                       RouteCard(
                         route: selected,
-                        onTap: () => RouteInfoPage.open(context, selected),
+                        onTap: () =>
+                            RouteInfoPage.open(context, selected),
                         onBookmarkTap: () =>
                             provider.toggleBookmark(selected.id),
                       ),
