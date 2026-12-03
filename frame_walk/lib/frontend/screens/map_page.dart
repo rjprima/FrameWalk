@@ -52,110 +52,88 @@ class _MapPageState extends State<MapPage> {
 
   // Creates a custom marker containing the full route name.
   Future<BitmapDescriptor> _routeNameIcon(String routeName) async {
-  const markerWidth = 280.0;
-  const horizontalPadding = 18.0;
-  const verticalPadding = 12.0;
-  const pointerHeight = 18.0;
+    const markerWidth = 280.0;
+    const horizontalPadding = 18.0;
+    const verticalPadding = 12.0;
+    const pointerHeight = 18.0;
 
-  const textStyle = TextStyle(
-    color: Colors.white,
-    fontSize: 24,
-    fontWeight: FontWeight.bold,
-    height: 1.15,
-  );
-
-  // Constrain the text to a fixed width so longer names wrap.
-  final text = TextPainter(
-    text: TextSpan(
-      text: routeName,
-      style: textStyle,
-    ),
-    textDirection: TextDirection.ltr,
-    textAlign: TextAlign.center,
-    maxLines: 2,
-    ellipsis: null,
-  )..layout(
-      maxWidth: markerWidth - (horizontalPadding * 2),
+    const textStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 24,
+      fontWeight: FontWeight.bold,
+      height: 1.15,
     );
 
-  // Calculate marker height based on whether the name wraps.
-  final bodyHeight =
-      text.height + (verticalPadding * 2);
+    // Constrain the text to a fixed width so longer names wrap.
+    final text = TextPainter(
+      text: TextSpan(text: routeName, style: textStyle),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+      maxLines: 2,
+      ellipsis: null,
+    )..layout(maxWidth: markerWidth - (horizontalPadding * 2));
 
-  final totalHeight = bodyHeight + pointerHeight;
+    // Calculate marker height based on whether the name wraps.
+    final bodyHeight = text.height + (verticalPadding * 2);
 
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
+    final totalHeight = bodyHeight + pointerHeight;
 
-  final body = RRect.fromRectAndRadius(
-    Rect.fromLTWH(
-      2,
-      2,
-      markerWidth - 4,
-      bodyHeight - 2,
-    ),
-    const Radius.circular(12),
-  );
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
 
-  // Teal rounded rectangle.
-  canvas.drawRRect(
-    body,
-    Paint()..color = AppTheme.teal,
-  );
+    final body = RRect.fromRectAndRadius(
+      Rect.fromLTWH(2, 2, markerWidth - 4, bodyHeight - 2),
+      const Radius.circular(12),
+    );
 
-  // White outline.
-  canvas.drawRRect(
-    body,
-    Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3,
-  );
+    // Teal rounded rectangle.
+    canvas.drawRRect(body, Paint()..color = AppTheme.teal);
 
-  // Pointer at the bottom.
-  canvas.drawPath(
-    Path()
-      ..moveTo(markerWidth / 2 - 10, bodyHeight - 2)
-      ..lineTo(markerWidth / 2, totalHeight)
-      ..lineTo(markerWidth / 2 + 10, bodyHeight - 2)
-      ..close(),
-    Paint()..color = AppTheme.teal,
-  );
+    // White outline.
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
 
-  // Center the text vertically and horizontally.
-  text.paint(
-    canvas,
-    Offset(
-      (markerWidth - text.width) / 2,
-      (bodyHeight - text.height) / 2,
-    ),
-  );
+    // Pointer at the bottom.
+    canvas.drawPath(
+      Path()
+        ..moveTo(markerWidth / 2 - 10, bodyHeight - 2)
+        ..lineTo(markerWidth / 2, totalHeight)
+        ..lineTo(markerWidth / 2 + 10, bodyHeight - 2)
+        ..close(),
+      Paint()..color = AppTheme.teal,
+    );
 
-  text.dispose();
+    // Center the text vertically and horizontally.
+    text.paint(
+      canvas,
+      Offset((markerWidth - text.width) / 2, (bodyHeight - text.height) / 2),
+    );
 
-  final picture = recorder.endRecording();
-  final image = await picture.toImage(
-    markerWidth.ceil(),
-    totalHeight.ceil(),
-  );
+    text.dispose();
 
-  final bytes = await image.toByteData(
-    format: ui.ImageByteFormat.png,
-  );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(markerWidth.ceil(), totalHeight.ceil());
 
-  image.dispose();
-  picture.dispose();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
 
-  if (bytes == null) {
-    return BitmapDescriptor.defaultMarker;
+    image.dispose();
+    picture.dispose();
+
+    if (bytes == null) {
+      return BitmapDescriptor.defaultMarker;
+    }
+
+    return BitmapDescriptor.bytes(
+      bytes.buffer.asUint8List(),
+      width: markerWidth / 2,
+      height: totalHeight / 2,
+    );
   }
-
-  return BitmapDescriptor.bytes(
-    bytes.buffer.asUint8List(),
-    width: markerWidth / 2,
-    height: totalHeight / 2,
-  );
-}
 
   // Generates and caches icons for routes that do not have one yet.
   Future<void> _ensureRouteIcons(List<WalkingRoute> routes) async {
@@ -393,8 +371,7 @@ class _MapPageState extends State<MapPage> {
                 _ensureRouteIcons(routes);
 
                 // Draw only the selected route's outline and bend points.
-                final selectedRoutes =
-                    routes.where((r) => r.id == _selectedId);
+                final selectedRoutes = routes.where((r) => r.id == _selectedId);
 
                 return Stack(
                   children: [
@@ -414,10 +391,7 @@ class _MapPageState extends State<MapPage> {
                       myLocationButtonEnabled: false,
                       mapToolbarEnabled: false,
                       zoomControlsEnabled: true,
-                      padding: const EdgeInsets.only(
-                        top: 44,
-                        bottom: 8,
-                      ),
+                      padding: const EdgeInsets.only(top: 44, bottom: 8),
                       polylines: {
                         for (final route in selectedRoutes)
                           Polyline(
@@ -433,10 +407,10 @@ class _MapPageState extends State<MapPage> {
                       markers: _routeEndpointMarkers(routes),
                       circles: {
                         for (final route in selectedRoutes)
-                          for (var i = 1; i < route.path.length - 1; i++)
+                          for (final stop in route.stops)
                             Circle(
-                              circleId: CircleId('${route.id}-$i'),
-                              center: route.path[i],
+                              circleId: CircleId('${route.id}-${stop.id}'),
+                              center: LatLng(stop.latitude, stop.longitude),
                               radius: 7,
                               fillColor: Colors.white,
                               strokeColor: AppTheme.teal,
@@ -493,14 +467,12 @@ class _MapPageState extends State<MapPage> {
                         child: IconButton(
                           tooltip: 'Close route details',
                           icon: const Icon(Icons.close),
-                          onPressed: () =>
-                              setState(() => _selectedId = null),
+                          onPressed: () => setState(() => _selectedId = null),
                         ),
                       ),
                       RouteCard(
                         route: selected,
-                        onTap: () =>
-                            RouteInfoPage.open(context, selected),
+                        onTap: () => RouteInfoPage.open(context, selected),
                         onBookmarkTap: () =>
                             provider.toggleBookmark(selected.id),
                       ),
