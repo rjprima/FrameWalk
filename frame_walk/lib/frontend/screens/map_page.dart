@@ -35,7 +35,7 @@ class _MapPageState extends State<MapPage> {
   // Track icon generation to avoid starting duplicate work.
   final Set<String> _iconsBeingGenerated = {};
 
-  static const LatLng _defaultMapCenter = LatLng(47.655, -122.32);
+  static const LatLng _defaultMapCenter = LatLng(47.659927, -122.324103);
 
   // Returns the routes that match the current search and filters.
   List<WalkingRoute> _visibleRoutes(RouteProvider provider) {
