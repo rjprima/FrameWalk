@@ -35,7 +35,7 @@ class _MapPageState extends State<MapPage> {
   // Track icon generation to avoid starting duplicate work.
   final Set<String> _iconsBeingGenerated = {};
 
-  static const LatLng _defaultMapCenter = LatLng(47.655, -122.305);
+  static const LatLng _defaultMapCenter = LatLng(47.655, -122.32);
 
   // Returns the routes that match the current search and filters.
   List<WalkingRoute> _visibleRoutes(RouteProvider provider) {
@@ -378,7 +378,7 @@ class _MapPageState extends State<MapPage> {
                     GoogleMap(
                       initialCameraPosition: const CameraPosition(
                         target: _defaultMapCenter,
-                        zoom: 15,
+                        zoom: 13,
                       ),
                       onMapCreated: (controller) {
                         _mapController = controller;
