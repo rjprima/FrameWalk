@@ -16,6 +16,9 @@ class MemoryBookmarkStore implements BookmarkStore {
   Future<void> write(String uid, List<String> ids) async {
     data[uid] = List.of(ids);
   }
+
+  @override
+  Future<void> clear(String uid) async => data.remove(uid);
 }
 
 /// Creates a provider without triggering a Firestore request.

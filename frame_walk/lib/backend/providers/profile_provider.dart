@@ -79,6 +79,23 @@ class ProfileProvider extends ChangeNotifier {
   // Completed walks, newest first.
   List<WalkedRoute> get walkedRoutes => List.unmodifiable(_walkedRoutes);
 
+  // True when an earlier account deletion didn't finish: the account is
+  // marked, or its data is already gone but the sign-in isn't. The Account
+  // page offers to finish it.
+  bool get accountDeletionPending =>
+      (_account?.deletionRequested ?? false) ||
+      _deletionIncomplete ||
+      _accountMissing;
+  bool _deletionIncomplete = false;
+
+  // Signed in, but users/{uid} doesn't exist. Account creation never leaves
+  // a sign-in without one (it removes the user if saving fails), so this is
+  // an account deletion that removed the data but not the sign-in.
+  bool _accountMissing = false;
+
+  bool get isDeletingAccount => _deletion != null;
+  Future<void>? _deletion;
+
   int get routesCompleted => _account?.routesCompleted ?? 0;
   int get photosUploaded => _account?.photosTaken ?? 0;
 
@@ -90,6 +107,8 @@ class ProfileProvider extends ChangeNotifier {
     final load = ++_loadCount;
     final uid = _authService.currentUserId;
     if (uid == null) {
+      _deletionIncomplete = false;
+      _accountMissing = false;
       _clearData();
       _errorMessage = null;
       _setStatus(ProfileStatus.signedOut);
@@ -116,6 +135,7 @@ class ProfileProvider extends ChangeNotifier {
     }
     if (load != _loadCount) return;
 
+    _accountMissing = account == null;
     if (account == null) {
       _clearData();
       _errorMessage = "We couldn't find your account information.";
@@ -194,6 +214,44 @@ class ProfileProvider extends ChangeNotifier {
     newPassword: newPassword,
   );
 
+  // Permanently deletes the account and all its data (AuthService
+  // .deleteAccount). On success the user is signed out and nothing of theirs
+  // is kept here. Throws AuthFailure (AccountDeletionFailure once the
+  // password was accepted); then the profile reloads to show what's left. A
+  // call while a deletion is running joins it.
+  Future<void> deleteAccount({required String currentPassword}) {
+    final running = _deletion;
+    if (running != null) return running;
+    final deletion = _deleteAccount(currentPassword);
+    _deletion = deletion;
+    _notify();
+    return deletion.whenComplete(() {
+      _deletion = null;
+      _notify();
+    });
+  }
+
+  Future<void> _deleteAccount(String currentPassword) async {
+    try {
+      await _authService.deleteAccount(currentPassword: currentPassword);
+    } on AccountDeletionFailure catch (failure) {
+      // Only once something is gone; a deletion that never started leaves
+      // the account as it was.
+      if (!failure.nothingDeleted) _deletionIncomplete = true;
+      unawaited(refresh());
+      rethrow;
+    }
+    // A load still running belongs to the deleted account; it must not fill
+    // the provider back in.
+    _loadCount++;
+    _deletionIncomplete = false;
+    _accountMissing = false;
+    _clearData();
+    _errorMessage = null;
+    _sessionEndedMessage = null;
+    _setStatus(ProfileStatus.signedOut);
+  }
+
   void _clearData() {
     _account = null;
     _walkedRoutes = const [];
@@ -201,6 +259,10 @@ class ProfileProvider extends ChangeNotifier {
 
   void _setStatus(ProfileStatus status) {
     _status = status;
+    _notify();
+  }
+
+  void _notify() {
     if (!_disposed) notifyListeners();
   }
 

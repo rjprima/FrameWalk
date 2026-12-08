@@ -7,6 +7,15 @@ service cloud.firestore {
       return username is string && username.matches('^[A-Za-z0-9_]{3,20}$');
     }
 
+    // True once the user has started deleting their account
+    // (AuthService.deleteAccount), which sets users/{uid}.deletionRequestedAt
+    // and never clears it. Only then can their completed walks, their account
+    // document, and their username reservation be deleted.
+    function deletionRequested(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data
+        .get('deletionRequestedAt', null) is timestamp;
+    }
+
     // Account information and statistics. Only the owner can see or change
     // their own document, and the username can't change after creation.
     match /users/{uid} {
@@ -40,19 +49,36 @@ service cloud.firestore {
       //                    .maxChangesPerSave), from WalkPhotoService
       //   email            copied from Firebase Auth after a confirmed email
       //                    change, by AuthService.syncAccountEmail
+      // Or, on its own, the account deletion marker can be added: once, set to
+      // the server's time, and never changed or removed afterwards.
       allow update: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys()
+        && ((request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['routesCompleted', 'photosTaken', 'email'])
-        && (!('routesCompleted' in request.resource.data.diff(resource.data).affectedKeys())
-          || request.resource.data.routesCompleted
-            == resource.data.get('routesCompleted', 0) + 1)
-        && (!('photosTaken' in request.resource.data.diff(resource.data).affectedKeys())
-          || (request.resource.data.photosTaken is int
-            && request.resource.data.photosTaken - resource.data.get('photosTaken', 0) <= 400
-            && resource.data.get('photosTaken', 0) - request.resource.data.photosTaken <= 400))
-        && (!('email' in request.resource.data.diff(resource.data).affectedKeys())
-          || matchesAuthEmail(request.resource.data.email));
+          && (!('routesCompleted' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.routesCompleted
+              == resource.data.get('routesCompleted', 0) + 1)
+          && (!('photosTaken' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.photosTaken is int
+              && request.resource.data.photosTaken - resource.data.get('photosTaken', 0) <= 400
+              && resource.data.get('photosTaken', 0) - request.resource.data.photosTaken <= 400))
+          && (!('email' in request.resource.data.diff(resource.data).affectedKeys())
+            || matchesAuthEmail(request.resource.data.email)))
+          || (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['deletionRequestedAt'])
+            && !('deletionRequestedAt' in resource.data)
+            && request.resource.data.deletionRequestedAt == request.time));
+
+      // Account deletion only: the account must already be marked, and if it
+      // holds its username reservation, that must be released in the same
+      // batch, so a name is never freed while its account remains. The
+      // client deletes the walks under it first.
+      allow delete: if request.auth != null
+        && request.auth.uid == uid
+        && resource.data.get('deletionRequestedAt', null) is timestamp
+        && (!(resource.data.username is string)
+          || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username.lower()))
+          || get(/databases/$(database)/documents/usernames/$(resource.data.username.lower())).data.uid != uid);
 
       // Walks the user has started (status 'active') or finished
       // ('completed'). Written by WalkRepository. Cancelled walks are
@@ -93,7 +119,13 @@ service cloud.firestore {
             || (request.resource.data.completedAt is timestamp
               && request.resource.data.completedAt >= resource.data.startedAt));
 
-        allow delete: if isOwner() && resource.data.status == 'active';
+        // Cancelling an active walk, or deleting the account. The account
+        // document goes after its walks, but if a deletion was interrupted in
+        // between, the owner can still remove what's left.
+        allow delete: if isOwner()
+          && (resource.data.status == 'active'
+            || !exists(/databases/$(database)/documents/users/$(uid))
+            || deletionRequested(uid));
 
         // GPS history recorded during the walk.
         match /locationPoints/{pointId} {
@@ -167,9 +199,17 @@ service cloud.firestore {
     }
 
     // One document per lowercase username, so a name can only be claimed once.
-    // Reservations can never be updated or deleted by clients.
+    // Reservations can never be updated. Only account deletion releases one.
     match /usernames/{username} {
       allow get: if request.auth != null;
+
+      // Only by the account the reservation names (its stored uid, not
+      // anything the client sends), and only if that account's document is
+      // gone after this write: in practice, deleted in the same batch (see
+      // users/{uid} delete).
+      allow delete: if request.auth != null
+        && resource.data.uid == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
 
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid

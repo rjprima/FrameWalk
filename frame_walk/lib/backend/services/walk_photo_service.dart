@@ -492,6 +492,104 @@ class WalkPhotoService {
     result.throwIfIncomplete();
   }
 
+  // ------------------------------------------------------- account deletion
+
+  // Removes every photo of one of the signed-in user's walks, files and
+  // metadata, for AuthService.deleteAccount. Unlike a deletion in
+  // saveChanges:
+  //   - the files go first, and a photo's metadata is only deleted once its
+  //     file is gone, so a retry still finds every file that's left;
+  //   - files with no metadata (e.g. left by an earlier save that couldn't
+  //     remove them) are found by listing the walk's folder;
+  //   - any file that can't be deleted makes it throw, rather than being
+  //     reported and left behind;
+  //   - it works on active walks too, and leaves photosTaken alone, since the
+  //     whole account is going.
+  // Safe to repeat. Throws PhotoFailure (deleteFailed, with the Firebase
+  // error as its cause).
+  Future<void> deleteAllPhotos(String walkedRouteId) async {
+    final uid = _requireUid();
+    if (!_isValidId(walkedRouteId)) {
+      throw const PhotoFailure(PhotoErrorCode.walkNotFound, 'Walk not found');
+    }
+    final folder = 'users/$uid/walkedRoutes/$walkedRouteId/photos';
+    final List<DocumentReference> records;
+    final List<String> listed;
+    try {
+      final snapshot = await _photos(uid, walkedRouteId).get();
+      records = [for (final doc in snapshot.docs) doc.reference];
+      listed = await _storage.list(folder);
+    } on FirebaseException catch (error) {
+      throw _deleteFailure(error);
+    } on PhotoStorageException catch (error) {
+      throw _deleteFailure(error);
+    }
+
+    // Paths are rebuilt from IDs, never read from the stored records.
+    final paths = <String>{
+      for (final record in records)
+        storagePathFor(uid, walkedRouteId, record.id),
+      for (final path in listed)
+        if (path.startsWith('$folder/')) path,
+    }.toList();
+    // Each file's error, or null once it's gone.
+    final errors = <String, Object>{};
+    for (var start = 0; start < paths.length; start += _parallelDeletes) {
+      final end = min(start + _parallelDeletes, paths.length);
+      await Future.wait(
+        paths.sublist(start, end).map((path) async {
+          final error = await _deleteFileError(path);
+          if (error != null) errors[path] = error;
+        }),
+      );
+    }
+    if (errors.isNotEmpty) {
+      final failed = errors.length;
+      final first = errors.keys.first;
+      throw PhotoFailure(
+        PhotoErrorCode.deleteFailed,
+        'Could not delete $failed photo${failed == 1 ? '' : 's'}',
+        photoId: first.split('/').last,
+        walkedRouteId: walkedRouteId,
+        cause: errors[first],
+      );
+    }
+
+    try {
+      for (var start = 0; start < records.length; start += maxChangesPerSave) {
+        final batch = _firestore.batch();
+        for (final record in records.skip(start).take(maxChangesPerSave)) {
+          batch.delete(record);
+        }
+        await batch.commit();
+      }
+    } on FirebaseException catch (error) {
+      throw _deleteFailure(error);
+    }
+  }
+
+  // Files deleted at once by deleteAllPhotos.
+  static const int _parallelDeletes = 8;
+
+  // Like _deleteFile, but keeps the error (for diagnosing a failed account
+  // deletion). A file that's already gone counts as deleted.
+  Future<Object?> _deleteFileError(String path) async {
+    try {
+      await _storage.delete(path);
+      return null;
+    } on PhotoStorageException catch (error) {
+      return error.notFound ? null : error;
+    } catch (error) {
+      return error;
+    }
+  }
+
+  PhotoFailure _deleteFailure(Object error) => PhotoFailure(
+    PhotoErrorCode.deleteFailed,
+    'Could not delete photos',
+    cause: error,
+  );
+
   // ---------------------------------------------------------------- helpers
 
   CollectionReference<Map<String, dynamic>> _photos(
@@ -700,6 +798,8 @@ enum PhotoErrorCode {
   tooManyChanges,
   uploadFailed,
   databaseFailed,
+  // deleteAllPhotos couldn't finish.
+  deleteFailed,
   downloadFailed,
 }
 
@@ -708,9 +808,17 @@ class PhotoFailure implements Exception {
   final PhotoErrorCode code;
   final String message;
   final String? photoId;
+  // Set by deleteAllPhotos, with photoId, for the file it couldn't delete.
+  final String? walkedRouteId;
   final Object? cause;
 
-  const PhotoFailure(this.code, this.message, {this.photoId, this.cause});
+  const PhotoFailure(
+    this.code,
+    this.message, {
+    this.photoId,
+    this.walkedRouteId,
+    this.cause,
+  });
 
   @override
   String toString() => 'PhotoFailure(${code.name}): $message';
