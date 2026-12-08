@@ -7,7 +7,8 @@ import '../theme/app_theme.dart';
 import '../widgets/delete_account_dialog.dart';
 import 'edit_account_page.dart';
 
-// the account page, displaying the user's information and statistics and a button to log out
+/// The account page, displaying the user's information and statistics and a button to 
+/// log out. Also has a button for the user to edit account email and password
 class AccountPage extends StatelessWidget {
   final AuthService? authService; // the auth service to handle logging out
 

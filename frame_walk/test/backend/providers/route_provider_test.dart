@@ -1,7 +1,7 @@
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frame_walk/backend/services/route_manager.dart';
-import 'package:frame_walk/models/mock_route_data.dart';
 import 'package:frame_walk/backend/providers/route_provider.dart';
+import 'package:frame_walk/backend/services/route_manager.dart';
 
 WalkingRoute makeRoute(
   String id, {
@@ -9,12 +9,15 @@ WalkingRoute makeRoute(
   int minutes = 10,
   double miles = 0.5,
   List<String> tags = const [],
+  String description = '',
   bool bookmarked = false,
 }) {
   return WalkingRoute(
     id: id,
     name: name ?? 'Route $id',
-    stopIds: const [],
+    description: description,
+    stops: [],
+    path: [],
     estimatedMinutes: minutes,
     distanceMiles: miles,
     sceneryTags: tags,
@@ -22,75 +25,29 @@ WalkingRoute makeRoute(
   );
 }
 
-/// Provider with no seed data, filled with the given routes.
+/// Creates an isolated provider without making a Firestore request.
 RouteProvider makeProvider(List<WalkingRoute> routes) {
-  final provider = RouteProvider(seedMockData: false);
+  final provider = RouteProvider(seedMockData: true);
+
+  // Remove the mock routes seeded by the constructor.
+  for (final route in provider.routes.toList()) {
+    provider.removeRoute(route.id);
+  }
+
+  // Add only the routes needed by this test.
   for (final route in routes) {
     provider.addRoute(route);
   }
+
   return provider;
 }
 
-List<String> ids(List<WalkingRoute> routes) => routes.map((r) => r.id).toList();
+List<String> ids(List<WalkingRoute> routes) {
+  return routes.map((route) => route.id).toList();
+}
 
 void main() {
-  // This group tests that RouteProviders are constructed as expected
-  group('construction', () {
-    test('starts empty when seedMockData is false', () {
-      final provider = RouteProvider(seedMockData: false);
-      expect(provider.routes, isEmpty);
-      expect(provider.bookmarkedRoutes, isEmpty);
-    });
-
-    test('seeds MockRouteData.routes by default', () {
-      final provider = RouteProvider();
-      expect(ids(provider.routes), ids(MockRouteData.routes));
-    });
-
-    test('uses an injected manager', () {
-      final manager = RouteManager()..addRoute(makeRoute('x'));
-      final provider = RouteProvider(manager: manager, seedMockData: false);
-      expect(ids(provider.routes), ['x']);
-    });
-  });
-
-  // This group tests that seeded data is consistent (has expected info)
-  group('seed data consistency', () {
-    // Guards against a route that can't render on RouteInfoPage.
-    final provider = RouteProvider();
-
-    test('every seeded route has stops', () {
-      for (final route in provider.routes) {
-        expect(
-          MockRouteData.getStops(route.id),
-          isNotEmpty,
-          reason: '${route.id} has no stops',
-        );
-      }
-    });
-
-    test('every seeded route has map points', () {
-      for (final route in provider.routes) {
-        expect(
-          MockRouteData.getRoutePoints(route.id),
-          isNotEmpty,
-          reason: '${route.id} has no route points',
-        );
-      }
-    });
-
-    test('stopIds match the stops returned by getStops', () {
-      for (final route in provider.routes) {
-        final stopIds = MockRouteData.getStops(route.id)
-            .map((s) => s.id)
-            .toList();
-        expect(route.stopIds, stopIds, reason: route.id);
-      }
-    });
-  });
-
-  // Tests if provider looks up routes correctly
-  group('lookup', () {
+  group('RouteProvider lookup', () {
     late RouteProvider provider;
 
     setUp(() {
@@ -100,42 +57,53 @@ void main() {
       ]);
     });
 
-    test('byId returns the route', () {
+    tearDown(() {
+      provider.dispose();
+    });
+
+    test('byId returns an existing route', () {
       expect(provider.byId('a')?.id, 'a');
     });
 
-    test('byId returns null for an unknown id', () {
+    test('byId returns null for an unknown ID', () {
       expect(provider.byId('nope'), isNull);
     });
 
-    test('byId returns null for null, empty, or blank ids', () {
+    test('byId returns null for null, empty, or blank IDs', () {
       expect(provider.byId(null), isNull);
       expect(provider.byId(''), isNull);
       expect(provider.byId('   '), isNull);
     });
 
-    test('isBookmarked reflects the stored route', () {
+    test('isBookmarked reflects the route bookmark state', () {
       expect(provider.isBookmarked('a'), isFalse);
       expect(provider.isBookmarked('b'), isTrue);
     });
 
-    test('isBookmarked is false for an unknown id', () {
+    test('isBookmarked is false for an unknown route', () {
       expect(provider.isBookmarked('nope'), isFalse);
     });
   });
 
-  // Tests if provider bookmarks routes correctly
-  group('bookmarks', () {
+  group('RouteProvider bookmarks', () {
     late RouteProvider provider;
     late int notifications;
 
     setUp(() {
-      provider = makeProvider([makeRoute('a'), makeRoute('b')]);
+      provider = makeProvider([
+        makeRoute('a'),
+        makeRoute('b'),
+      ]);
+
       notifications = 0;
       provider.addListener(() => notifications++);
     });
 
-    test('toggleBookmark bookmarks and un-bookmarks a route', () {
+    tearDown(() {
+      provider.dispose();
+    });
+
+    test('toggleBookmark bookmarks and unbookmarks a route', () {
       provider.toggleBookmark('a');
       expect(provider.isBookmarked('a'), isTrue);
 
@@ -151,78 +119,89 @@ void main() {
       expect(notifications, 2);
     });
 
-    test(
-      'toggleBookmark on an unknown id does nothing and does not notify',
-      () {
-        provider.toggleBookmark('nope');
-        expect(notifications, 0);
-        expect(provider.bookmarkedRoutes, isEmpty);
-      },
-    );
+    test('unknown route ID does nothing and does not notify', () {
+      provider.toggleBookmark('nope');
+
+      expect(notifications, 0);
+      expect(provider.bookmarkedRoutes, isEmpty);
+    });
 
     test('bookmarkedRoutes contains only bookmarked routes', () {
       provider.toggleBookmark('b');
+
       expect(ids(provider.bookmarkedRoutes), ['b']);
     });
 
-    test('bookmarking does not change other routes or route order', () {
+    test('bookmarking does not change route order', () {
       provider.toggleBookmark('a');
+
       expect(ids(provider.routes), ['a', 'b']);
       expect(provider.isBookmarked('b'), isFalse);
     });
   });
 
-  // idk if we need to test or have add, remove or update b/c idk what situation would they
-  // be used, so these are commented out for now
-  // group('add / remove / update', () {
-  //   late RouteProvider provider;
-  //   late int notifications;
+  group('RouteProvider route management', () {
+    late RouteProvider provider;
+    late int notifications;
 
-  //   setUp(() {
-  //     provider = makeProvider([makeRoute('a')]);
-  //     notifications = 0;
-  //     provider.addListener(() => notifications++);
-  //   });
+    setUp(() {
+      provider = makeProvider([makeRoute('a')]);
 
-  //   test('addRoute adds the route and notifies', () {
-  //     provider.addRoute(makeRoute('b'));
-  //     expect(ids(provider.routes), ['a', 'b']);
-  //     expect(notifications, 1);
-  //   });
+      notifications = 0;
+      provider.addListener(() => notifications++);
+    });
 
-  //   test('addRoute with a duplicate id throws and does not notify', () {
-  //     expect(() => provider.addRoute(makeRoute('a')), throwsArgumentError);
-  //     expect(notifications, 0);
-  //     expect(provider.routes.length, 1);
-  //   });
+    tearDown(() {
+      provider.dispose();
+    });
 
-  //   test('removeRoute removes the route and notifies', () {
-  //     provider.removeRoute('a');
-  //     expect(provider.routes, isEmpty);
-  //     expect(notifications, 1);
-  //   });
+    test('addRoute adds a route and notifies listeners', () {
+      provider.addRoute(makeRoute('b'));
 
-  //   test('removeRoute on an unknown id does not notify', () {
-  //     provider.removeRoute('nope');
-  //     expect(notifications, 0);
-  //     expect(provider.routes.length, 1);
-  //   });
+      expect(ids(provider.routes), ['a', 'b']);
+      expect(notifications, 1);
+    });
 
-  //   test('updateRoute replaces the route and notifies', () {
-  //     provider.updateRoute(makeRoute('a', name: 'Renamed'));
-  //     expect(provider.byId('a')?.name, 'Renamed');
-  //     expect(notifications, 1);
-  //   });
+    test('addRoute rejects duplicate IDs', () {
+      expect(
+        () => provider.addRoute(makeRoute('a')),
+        throwsArgumentError,
+      );
 
-  //   test('updateRoute on an unknown id does not notify', () {
-  //     provider.updateRoute(makeRoute('nope'));
-  //     expect(notifications, 0);
-  //     expect(provider.byId('nope'), isNull);
-  //   });
-  // });
+      expect(provider.routes, hasLength(1));
+      expect(notifications, 0);
+    });
 
-  // Tests if provider searches correctly
-  group('search', () {
+    test('removeRoute removes a route and notifies listeners', () {
+      provider.removeRoute('a');
+
+      expect(provider.routes, isEmpty);
+      expect(notifications, 1);
+    });
+
+    test('removeRoute on an unknown ID does not notify', () {
+      provider.removeRoute('nope');
+
+      expect(provider.routes, hasLength(1));
+      expect(notifications, 0);
+    });
+
+    test('updateRoute updates a route and notifies listeners', () {
+      provider.updateRoute(makeRoute('a', name: 'Renamed'));
+
+      expect(provider.byId('a')?.name, 'Renamed');
+      expect(notifications, 1);
+    });
+
+    test('updateRoute on an unknown ID does not notify', () {
+      provider.updateRoute(makeRoute('nope'));
+
+      expect(provider.byId('nope'), isNull);
+      expect(notifications, 0);
+    });
+  });
+
+  group('RouteProvider search', () {
     late RouteProvider provider;
 
     setUp(() {
@@ -258,26 +237,33 @@ void main() {
       ]);
     });
 
+    tearDown(() {
+      provider.dispose();
+    });
+
     test('no arguments returns every route in insertion order', () {
       expect(ids(provider.search()), ['a', 'b', 'c', 'd']);
     });
 
-    test('searches route descriptions through RouteManager', () {
-      final manager = RouteManager();
-      manager.addRoute(
-        WalkingRoute(
-          id: 'description-test',
+    test('searches route descriptions', () {
+      final descriptionProvider = makeProvider([
+        makeRoute(
+          'description-test',
           name: 'Campus Route',
           description: 'Beautiful cherry blossoms',
-          stopIds: const [],
         ),
+      ]);
+
+      expect(
+        ids(descriptionProvider.search(query: 'CHERRY')),
+        ['description-test'],
       );
-      final provider = RouteProvider(manager: manager, seedMockData: false);
-      expect(ids(provider.search(query: 'CHERRY')), ['description-test']);
+
+      descriptionProvider.dispose();
     });
 
     group('query', () {
-      test('matches part of the name', () {
+      test('matches part of a route name', () {
         expect(ids(provider.search(query: 'walk')), ['a', 'b']);
       });
 
@@ -289,13 +275,12 @@ void main() {
         expect(ids(provider.search(query: '  red  ')), ['a']);
       });
 
-      test('returns nothing when no name matches', () {
+      test('returns nothing when no route matches', () {
         expect(provider.search(query: 'zzz'), isEmpty);
       });
     });
 
-    // Tests if provider filters by duration correctly
-    group('duration', () {
+    group('duration filter', () {
       test('0-15 min', () {
         expect(ids(provider.search(duration: '0-15 min')), ['a']);
       });
@@ -308,22 +293,19 @@ void main() {
         expect(ids(provider.search(duration: '30+ min')), ['d']);
       });
 
-      test('Any duration returns everything', () {
-        expect(ids(provider.search(duration: RouteProvider.anyDuration)), [
-          'a',
-          'b',
-          'c',
-          'd',
-        ]);
+      test('Any duration returns every route', () {
+        expect(
+          ids(provider.search(duration: RouteProvider.anyDuration)),
+          ['a', 'b', 'c', 'd'],
+        );
       });
 
-      test('an unrecognized value does not filter', () {
-        expect(provider.search(duration: 'bogus').length, 4);
+      test('unrecognized duration does not filter', () {
+        expect(provider.search(duration: 'bogus'), hasLength(4));
       });
     });
 
-    // Tests if provider filters by distance correctly
-    group('distance', () {
+    group('distance filter', () {
       test('Under 1 mi', () {
         expect(ids(provider.search(distance: 'Under 1 mi')), ['a']);
       });
@@ -336,23 +318,20 @@ void main() {
         expect(ids(provider.search(distance: '2+ mi')), ['d']);
       });
 
-      test('Any distance returns everything', () {
-        expect(ids(provider.search(distance: RouteProvider.anyDistance)), [
-          'a',
-          'b',
-          'c',
-          'd',
-        ]);
+      test('Any distance returns every route', () {
+        expect(
+          ids(provider.search(distance: RouteProvider.anyDistance)),
+          ['a', 'b', 'c', 'd'],
+        );
       });
 
-      test('an unrecognized value does not filter', () {
-        expect(provider.search(distance: 'bogus').length, 4);
+      test('unrecognized distance does not filter', () {
+        expect(provider.search(distance: 'bogus'), hasLength(4));
       });
     });
 
-    // Tests if provider filters by scenery correctly
-    group('scenery', () {
-      test('matches routes that have the tag', () {
+    group('scenery filter', () {
+      test('matches routes containing the requested tag', () {
         expect(ids(provider.search(scenery: 'Nature')), ['b', 'c', 'd']);
       });
 
@@ -360,21 +339,18 @@ void main() {
         expect(ids(provider.search(scenery: 'nature')), ['b', 'c', 'd']);
       });
 
-      test('Any scenery returns everything', () {
-        expect(ids(provider.search(scenery: RouteProvider.anyScenery)), [
-          'a',
-          'b',
-          'c',
-          'd',
-        ]);
+      test('Any scenery returns every route', () {
+        expect(
+          ids(provider.search(scenery: RouteProvider.anyScenery)),
+          ['a', 'b', 'c', 'd'],
+        );
       });
 
-      test('returns nothing for a tag no route has', () {
+      test('returns nothing when no route has the requested tag', () {
         expect(provider.search(scenery: 'Desert'), isEmpty);
       });
     });
 
-    // Tests if provider filters correctly when doing combinations of searching and filters
     group('combined filters', () {
       test('all filters must match', () {
         expect(
@@ -391,22 +367,27 @@ void main() {
       });
 
       test('a failing filter excludes an otherwise matching route', () {
-        // "UW Nature Walk" matches the query but is 20 minutes, not 30+.
         expect(
-          provider.search(query: 'nature walk', duration: '30+ min'),
+          provider.search(
+            query: 'nature walk',
+            duration: '30+ min',
+          ),
           isEmpty,
         );
       });
     });
 
-    test('reflects bookmark changes in results', () {
+    test('search results reflect bookmark changes', () {
       provider.toggleBookmark('a');
-      expect(provider.search(query: 'red').single.isBookmarked, isTrue);
+
+      expect(
+        provider.search(query: 'red').single.isBookmarked,
+        isTrue,
+      );
     });
   });
 
-  // tests edge cases of filters
-  group('search boundaries', () {
+  group('RouteProvider search boundaries', () {
     late RouteProvider provider;
 
     setUp(() {
@@ -418,13 +399,17 @@ void main() {
       ]);
     });
 
-    test('duration buckets: 15 is short, 30 is medium, 31 is long', () {
+    tearDown(() {
+      provider.dispose();
+    });
+
+    test('duration boundaries are assigned to the expected buckets', () {
       expect(ids(provider.search(duration: '0-15 min')), ['e']);
       expect(ids(provider.search(duration: '15-30 min')), ['f', 'g']);
       expect(ids(provider.search(duration: '30+ min')), ['h']);
     });
 
-    test('distance buckets: 1.0 and 2.0 are in 1-2 mi', () {
+    test('distance boundaries are assigned to the expected buckets', () {
       expect(ids(provider.search(distance: 'Under 1 mi')), ['g']);
       expect(ids(provider.search(distance: '1-2 mi')), ['e', 'f']);
       expect(ids(provider.search(distance: '2+ mi')), ['h']);

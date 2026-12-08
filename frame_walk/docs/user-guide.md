@@ -70,9 +70,13 @@ Upon agreeing to location permissions, you’ll see your location, the route sto
 ### Using the account page
 <p>
 <img src = "images/account-page-1.png" width = "25%"/>
+<img height="100" hspace="25">
+<img src = "images/account-page-2.png" width = "25%"/>
+<img height="100" hspace="25">
+<img src = "images/account-page-3.png" width = "25%"/>
 </p>
 
-The account page shows account information (username and email), the number of routes completed, the number of photos taken, and a button to log out.
+The account page shows account information (username and email), the number of routes completed, the number of photos taken, a button to log out, and a button to edit account (image on the left).
 
 To change your email or password, tap **Edit Account**. Both changes ask for your current password. A new password works right away. For a new email, FrameWalk sends a confirmation link to that address, and your email only changes once you open the link. After that you may be asked to log in again, this time with your new email. Your username can't be changed.
 

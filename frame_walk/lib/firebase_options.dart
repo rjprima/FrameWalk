@@ -28,15 +28,9 @@ class DefaultFirebaseOptions {
       case TargetPlatform.iOS:
         return ios;
       case TargetPlatform.macOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for macos - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return macos;
       case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return windows;
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
@@ -64,5 +58,24 @@ class DefaultFirebaseOptions {
     projectId: 'framewalk-1a4c7',
     storageBucket: 'framewalk-1a4c7.firebasestorage.app',
     iosBundleId: 'com.jltrinh.frameWalk',
+  );
+
+  static const FirebaseOptions macos = FirebaseOptions(
+    apiKey: 'AIzaSyAwPoRoX2fE5Q0fivU34TfsbcWgxqvNEn8',
+    appId: '1:952755882028:ios:e101c44a6698b21c87e989',
+    messagingSenderId: '952755882028',
+    projectId: 'framewalk-1a4c7',
+    storageBucket: 'framewalk-1a4c7.firebasestorage.app',
+    iosBundleId: 'com.example.frameWalk',
+  );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'AIzaSyDc_0JZjqJtP2Mq3pHD1RcHVTYAIe2Gx10',
+    appId: '1:952755882028:web:927e3b0b8559bc0e87e989',
+    messagingSenderId: '952755882028',
+    projectId: 'framewalk-1a4c7',
+    authDomain: 'framewalk-1a4c7.firebaseapp.com',
+    storageBucket: 'framewalk-1a4c7.firebasestorage.app',
+    measurementId: 'G-4Z8WF0MMZ5',
   );
 }

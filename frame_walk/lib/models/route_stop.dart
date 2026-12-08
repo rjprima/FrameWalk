@@ -15,4 +15,22 @@ class RouteStop {
     required this.latitude,
     required this.longitude,
   });
+
+  // serialize for Firestore
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'name': name,
+    'prompt': prompt,
+    'latitude': latitude,
+    'longitude': longitude,
+  };
+
+  //deserialize from Firestore
+  factory RouteStop.fromMap(Map<String, dynamic> map) => RouteStop(
+    id: map['id'] as String,
+    name: map['name'] as String,
+    prompt: map['prompt'] as String,
+    latitude: (map['latitude'] as num).toDouble(),
+    longitude: (map['longitude'] as num).toDouble(),
+  );
 }
