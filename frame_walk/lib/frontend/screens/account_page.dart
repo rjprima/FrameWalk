@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import '../../backend/providers/profile_provider.dart';
 import '../../backend/services/auth_service.dart';
 import '../theme/app_theme.dart';
+import 'edit_account_page.dart';
 
-// the account page, displaying the user's information and statistics and a button to log out
+/// The account page, displaying the user's information and statistics and a button to 
+/// log out. Also has a button for the user to edit account email and password
 class AccountPage extends StatelessWidget {
   final AuthService? authService; // the auth service to handle logging out
 
@@ -15,6 +17,8 @@ class AccountPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context); // gets the theme of this BuildContext
     final profile = context.watch<ProfileProvider>(); // only watching the provider because only need to keep up with changes, not make any
+
+    final account = profile.account;
 
     return SafeArea(
       // avoids OS interfaces, like the island on iphones
@@ -42,6 +46,42 @@ class AccountPage extends StatelessWidget {
                     profile.username ?? "Username",
                     profile.email ?? '',
                     theme,
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // Uses the same button shape and size as Log Out.
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.lightGreen,
+                        foregroundColor: AppTheme.teal,
+                      ),
+                      onPressed: account == null
+                          ? null
+                          : () async {
+                              await Navigator.push<void>(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => EditAccountPage(
+                                    username: account.username,
+                                    email: account.email,
+                                  ),
+                                ),
+                              );
+                              // Picks up an email change confirmed while the
+                              // page was open, e.g. from another device.
+                              if (context.mounted) {
+                                context.read<ProfileProvider>().refresh();
+                              }
+                            },
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text(
+                        'Edit Account',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                    ),
                   ),
 
                   const SizedBox(height: 40),

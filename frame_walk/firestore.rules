@@ -10,17 +10,49 @@ service cloud.firestore {
     // Account information and statistics. Only the owner can see or change
     // their own document, and the username can't change after creation.
     match /users/{uid} {
+      // The email saved for the account must be the one Firebase Auth has
+      // for this user. Auth treats emails case-insensitively.
+      function matchesAuthEmail(email) {
+        return email is string
+          && request.auth.token.email is string
+          && email.lower() == request.auth.token.email.lower();
+      }
+
       allow read: if request.auth != null && request.auth.uid == uid;
 
-      // Must be created together with a matching username reservation.
+      // Must be created together with a matching username reservation, with
+      // only the fields AuthService.createAccount writes, and counters at 0.
       allow create: if request.auth != null
         && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+            'username', 'email', 'routesCompleted', 'photosTaken', 'createdAt'
+          ])
         && isValidUsername(request.resource.data.username)
+        && matchesAuthEmail(request.resource.data.email)
+        && request.resource.data.get('routesCompleted', 0) == 0
+        && request.resource.data.get('photosTaken', 0) == 0
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username.lower())).data.uid == uid;
 
+      // Only these changes are possible; the username and any other field
+      // stay as they are:
+      //   routesCompleted  +1, from WalkRepository.completeWalk
+      //   photosTaken      +/- up to 400 per save (WalkPhotoService
+      //                    .maxChangesPerSave), from WalkPhotoService
+      //   email            copied from Firebase Auth after a confirmed email
+      //                    change, by AuthService.syncAccountEmail
       allow update: if request.auth != null
         && request.auth.uid == uid
-        && request.resource.data.username == resource.data.username;
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['routesCompleted', 'photosTaken', 'email'])
+        && (!('routesCompleted' in request.resource.data.diff(resource.data).affectedKeys())
+          || request.resource.data.routesCompleted
+            == resource.data.get('routesCompleted', 0) + 1)
+        && (!('photosTaken' in request.resource.data.diff(resource.data).affectedKeys())
+          || (request.resource.data.photosTaken is int
+            && request.resource.data.photosTaken - resource.data.get('photosTaken', 0) <= 400
+            && resource.data.get('photosTaken', 0) - request.resource.data.photosTaken <= 400))
+        && (!('email' in request.resource.data.diff(resource.data).affectedKeys())
+          || matchesAuthEmail(request.resource.data.email));
 
       // Walks the user has started (status 'active') or finished
       // ('completed'). Written by WalkRepository. Cancelled walks are

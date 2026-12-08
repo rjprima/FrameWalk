@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frame_walk/backend/services/auth_service.dart';
+import 'package:frame_walk/models/user_account.dart';
 import 'package:mock_exceptions/mock_exceptions.dart';
 
 void main() {
@@ -155,6 +156,323 @@ void main() {
     });
   });
 
+  group('profile editing', () {
+    late _RecordingUser user;
+
+    // Signed in as [user], with the account document createAccount writes.
+    Future<void> signInAs({String email = 'walker@example.com'}) async {
+      user = _RecordingUser(email: email);
+      auth = MockFirebaseAuth(signedIn: true, mockUser: user);
+      service = AuthService(auth: auth, firestore: firestore);
+      await firestore.collection('users').doc(user.uid).set({
+        'username': 'walker',
+        'email': 'walker@example.com',
+        'routesCompleted': 2,
+        'photosTaken': 5,
+      });
+    }
+
+    Future<Map<String, dynamic>> accountData() async =>
+        (await firestore.collection('users').doc(user.uid).get()).data()!;
+
+    void throwOn(Symbol method, String code) =>
+        whenCalling(Invocation.method(method, null))
+            .on(user)
+            .thenThrow(FirebaseAuthException(code: code));
+
+    group('requestEmailChange', () {
+      test(
+        'confirms the password, then sends a link to the new email',
+        () async {
+          await signInAs();
+
+          await service.requestEmailChange(
+            currentPassword: 'password123',
+            newEmail: ' new@example.com ',
+          );
+
+          expect(user.reauthCredential?.providerId, 'password');
+          expect(user.verificationSentTo, 'new@example.com');
+        },
+      );
+
+      test('does not change the saved email before it is confirmed', () async {
+        await signInAs();
+
+        await service.requestEmailChange(
+          currentPassword: 'password123',
+          newEmail: 'new@example.com',
+        );
+
+        expect((await accountData())['email'], 'walker@example.com');
+      });
+
+      test('reports an incorrect current password and sends nothing', () async {
+        await signInAs();
+        throwOn(#reauthenticateWithCredential, 'invalid-credential');
+
+        await expectLater(
+          service.requestEmailChange(
+            currentPassword: 'wrong',
+            newEmail: 'new@example.com',
+          ),
+          failsWith('Your current password is incorrect.'),
+        );
+        expect(user.verificationSentTo, isNull);
+      });
+
+      test('asks to log in again when Firebase needs a recent login', () async {
+        await signInAs();
+        throwOn(#verifyBeforeUpdateEmail, 'requires-recent-login');
+
+        await expectLater(
+          service.requestEmailChange(
+            currentPassword: 'password123',
+            newEmail: 'new@example.com',
+          ),
+          failsWith(
+            'For your security, please log out and log in again, then try '
+            'again.',
+          ),
+        );
+      });
+
+      test('reports an email that belongs to another account', () async {
+        await signInAs();
+        throwOn(#verifyBeforeUpdateEmail, 'email-already-in-use');
+
+        await expectLater(
+          service.requestEmailChange(
+            currentPassword: 'password123',
+            newEmail: 'taken@example.com',
+          ),
+          failsWith('An account with this email already exists.'),
+        );
+        expect((await accountData())['email'], 'walker@example.com');
+      });
+
+      test('rejects an invalid email', () async {
+        await signInAs();
+        throwOn(#verifyBeforeUpdateEmail, 'invalid-email');
+
+        await expectLater(
+          service.requestEmailChange(
+            currentPassword: 'password123',
+            newEmail: 'not-an-email',
+          ),
+          failsWith('Please enter a valid email.'),
+        );
+      });
+
+      test('rejects the current email, ignoring case', () async {
+        await signInAs();
+
+        await expectLater(
+          service.requestEmailChange(
+            currentPassword: 'password123',
+            newEmail: 'Walker@Example.com',
+          ),
+          failsWith('That is already your email.'),
+        );
+        expect(user.verificationSentTo, isNull);
+      });
+
+      test('requires a signed-in user', () async {
+        await expectLater(
+          service.requestEmailChange(
+            currentPassword: 'password123',
+            newEmail: 'new@example.com',
+          ),
+          failsWith('Please log in again.'),
+        );
+      });
+    });
+
+    group('changePassword', () {
+      test('confirms the current password, then updates it', () async {
+        await signInAs();
+
+        await service.changePassword(
+          currentPassword: 'password123',
+          newPassword: 'newPassword456',
+        );
+
+        expect(user.reauthCredential?.providerId, 'password');
+        expect(user.newPassword, 'newPassword456');
+      });
+
+      test('writes nothing to Firestore', () async {
+        await signInAs();
+        final before = await accountData();
+
+        await service.changePassword(
+          currentPassword: 'password123',
+          newPassword: 'newPassword456',
+        );
+
+        expect(await accountData(), before);
+        expect((await firestore.collection('users').get()).docs, hasLength(1));
+      });
+
+      test(
+        'reports an incorrect current password and changes nothing',
+        () async {
+          await signInAs();
+          throwOn(#reauthenticateWithCredential, 'wrong-password');
+
+          await expectLater(
+            service.changePassword(
+              currentPassword: 'wrong',
+              newPassword: 'newPassword456',
+            ),
+            failsWith('Your current password is incorrect.'),
+          );
+          expect(user.newPassword, isNull);
+        },
+      );
+
+      test('reports a weak password', () async {
+        await signInAs();
+        throwOn(#updatePassword, 'weak-password');
+
+        await expectLater(
+          service.changePassword(
+            currentPassword: 'password123',
+            newPassword: 'abc',
+          ),
+          failsWith('Please choose a stronger password.'),
+        );
+      });
+
+      test('asks to log in again when Firebase needs a recent login', () async {
+        await signInAs();
+        throwOn(#updatePassword, 'requires-recent-login');
+
+        await expectLater(
+          service.changePassword(
+            currentPassword: 'password123',
+            newPassword: 'newPassword456',
+          ),
+          failsWith(
+            'For your security, please log out and log in again, then try '
+            'again.',
+          ),
+        );
+      });
+
+      test('never puts a password in the error message', () async {
+        await signInAs();
+        whenCalling(Invocation.method(#updatePassword, null))
+            .on(user)
+            .thenThrow(
+              FirebaseAuthException(
+                code: 'unexpected-code',
+                message: 'Rejected newPassword456',
+              ),
+            );
+
+        try {
+          await service.changePassword(
+            currentPassword: 'password123',
+            newPassword: 'newPassword456',
+          );
+          fail('Expected an AuthFailure');
+        } on AuthFailure catch (failure) {
+          expect(failure.message, isNot(contains('newPassword456')));
+          expect(failure.toString(), isNot(contains('password123')));
+        }
+      });
+    });
+
+    group('syncAccountEmail', () {
+      UserAccount saved() => UserAccount(
+        uid: user.uid,
+        username: 'walker',
+        email: 'walker@example.com',
+        routesCompleted: 2,
+        photosTaken: 5,
+      );
+
+      test('copies a confirmed new email to the account', () async {
+        await signInAs(email: 'new@example.com');
+
+        final account = await service.syncAccountEmail(saved());
+
+        expect(account.email, 'new@example.com');
+        expect(user.refreshedToken, isTrue);
+        final data = await accountData();
+        expect(data['email'], 'new@example.com');
+        expect(data['username'], 'walker');
+        expect(data['routesCompleted'], 2);
+        expect(data['photosTaken'], 5);
+      });
+
+      test('writes nothing when the email has not changed', () async {
+        await signInAs();
+
+        final account = await service.syncAccountEmail(saved());
+
+        expect(account.email, 'walker@example.com');
+        expect(user.refreshedToken, isFalse);
+      });
+
+      test('signs out when Firebase has ended the session', () async {
+        await signInAs(email: 'new@example.com');
+        throwOn(#reload, 'user-token-expired');
+
+        await expectLater(
+          service.syncAccountEmail(saved()),
+          failsWith('Your sign-in details changed. Please log in again.'),
+        );
+        expect(auth.currentUser, isNull);
+        expect((await accountData())['email'], 'walker@example.com');
+      });
+
+      test(
+        'signs out when the token with the new email cannot be issued',
+        () async {
+          await signInAs(email: 'new@example.com');
+          user.tokenRefreshError = FirebaseAuthException(
+            code: 'user-token-expired',
+          );
+
+          await expectLater(
+            service.syncAccountEmail(saved()),
+            failsWith('Your sign-in details changed. Please log in again.'),
+          );
+          expect(auth.currentUser, isNull);
+          expect((await accountData())['email'], 'walker@example.com');
+        },
+      );
+
+      test('still returns the confirmed email if saving it fails', () async {
+        await signInAs(email: 'new@example.com');
+        whenCalling(Invocation.method(#update, null))
+            .on(firestore.collection('users').doc(user.uid))
+            .thenThrow(
+              FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+            );
+
+        final account = await service.syncAccountEmail(saved());
+
+        expect(account.email, 'new@example.com');
+        expect(auth.currentUser, isNotNull);
+        expect((await accountData())['email'], 'walker@example.com');
+      });
+
+      test('leaves the account unchanged when offline', () async {
+        await signInAs(email: 'new@example.com');
+        throwOn(#reload, 'network-request-failed');
+
+        await expectLater(
+          service.syncAccountEmail(saved()),
+          throwsA(isA<FirebaseAuthException>()),
+        );
+        expect((await accountData())['email'], 'walker@example.com');
+      });
+    });
+  });
+
   test('logOut signs the user out', () async {
     await service.logIn(email: 'walker@example.com', password: 'password123');
 
@@ -179,6 +497,58 @@ class _TrackedUser extends MockUser {
       throw FirebaseAuthException(code: 'requires-recent-login');
     }
     wasDeleted = true;
+  }
+}
+
+// Records what AuthService asks Firebase Auth to do to the signed-in user.
+// ignore: must_be_immutable
+class _RecordingUser extends MockUser {
+  AuthCredential? reauthCredential;
+  String? verificationSentTo;
+  String? newPassword;
+  bool refreshedToken = false;
+
+  // mock_exceptions matches users by value, so each needs its own uid to keep
+  // one test's errors from reaching another.
+  static int _count = 0;
+
+  _RecordingUser({required String email})
+    : super(uid: 'user-${_count++}', email: email);
+
+  @override
+  Future<UserCredential> reauthenticateWithCredential(
+    AuthCredential? credential,
+  ) async {
+    final result = await super.reauthenticateWithCredential(credential);
+    reauthCredential = credential;
+    return result;
+  }
+
+  @override
+  Future<void> verifyBeforeUpdateEmail(
+    String newEmail, [
+    ActionCodeSettings? actionCodeSettings,
+  ]) async {
+    await super.verifyBeforeUpdateEmail(newEmail, actionCodeSettings);
+    verificationSentTo = newEmail;
+  }
+
+  @override
+  Future<void> updatePassword(String newPassword) async {
+    await super.updatePassword(newPassword);
+    this.newPassword = newPassword;
+  }
+
+  // Set to act like production after an email change, where Firebase revokes
+  // the session's refresh token so a forced token refresh fails.
+  FirebaseAuthException? tokenRefreshError;
+
+  @override
+  Future<String> getIdToken([bool forceRefresh = false]) {
+    if (forceRefresh) refreshedToken = true;
+    final error = tokenRefreshError;
+    if (forceRefresh && error != null) return Future.error(error);
+    return super.getIdToken(forceRefresh);
   }
 }
 
