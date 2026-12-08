@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frame_walk/backend/services/auth_service.dart';
 import 'package:frame_walk/backend/services/photo_storage.dart';
@@ -721,9 +722,13 @@ void main() {
       expect(storage.files.containsKey(alice.orphanPath), isTrue);
     });
 
-    test('rules that refuse it (e.g. not deployed yet) are explained, and '
-        'nothing is deleted', () async {
-      whenCalling(Invocation.method(#update, null))
+    // What happened on a device while the live rules predated deletion: the
+    // marker write was refused.
+    // Checked on each call, so a test can stop refusing (as after deploying).
+    var refusing = false;
+    void refuseMarker() {
+      refusing = true;
+      whenCalling(Invocation.method(#update, [predicate((_) => refusing)]))
           .on(db.doc('users/alice'))
           .thenThrow(
             FirebaseException(
@@ -731,11 +736,142 @@ void main() {
               code: 'permission-denied',
             ),
           );
+    }
+
+    test('rules that refuse the marker: says nothing was deleted, and '
+        'nothing is', () async {
+      refuseMarker();
       await expectLater(
         accounts.deleteAccount(currentPassword: password),
-        deletionFailure(saying: 'not allowed'),
+        throwsA(
+          isA<AccountDeletionFailure>()
+              .having((f) => f.nothingDeleted, 'nothingDeleted', isTrue)
+              .having((f) => f.dataDeleted, 'dataDeleted', isFalse)
+              .having((f) => f.stage, 'stage', AccountDeletionStage.markAccount)
+              .having((f) => f.code, 'code', 'permission-denied')
+              .having(
+                (f) => f.message,
+                'message',
+                allOf(
+                  contains('Nothing was deleted'),
+                  isNot(contains('may already be gone')),
+                ),
+              ),
+        ),
       );
       await expectAliceUntouched();
+      expect(storage.deleteCalls, isEmpty);
+    });
+
+    test('after the marker was refused, trying again (rules fixed) '
+        'finishes', () async {
+      refuseMarker();
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        throwsA(isA<AccountDeletionFailure>()),
+      );
+      refusing = false;
+
+      await accounts.deleteAccount(currentPassword: password);
+      await expectAliceGone();
+      await expectOthersUntouched();
+    });
+
+    test('once an earlier attempt marked the account, a failure says data '
+        'may be gone', () async {
+      await db.doc('users/alice').update({
+        'deletionRequestedAt': Timestamp.now(),
+      });
+      db.failBatchCommits = 1;
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        throwsA(
+          isA<AccountDeletionFailure>()
+              .having((f) => f.nothingDeleted, 'nothingDeleted', isFalse)
+              .having((f) => f.message, 'message', contains('try again')),
+        ),
+      );
+    });
+
+    test('a failed file reports its stage, service, path, and code in the '
+        'debug log, without personal data', () async {
+      storage.failDeletes.add(alice.photoPaths.first);
+      final logged = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => logged.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        throwsA(
+          isA<AccountDeletionFailure>()
+              .having(
+                (f) => f.stage,
+                'stage',
+                AccountDeletionStage.deletePhotos,
+              )
+              .having((f) => f.code, 'code', 'unknown'),
+        ),
+      );
+      final photoId = alice.photoPaths.first.split('/').last;
+      expect(logged, [
+        'FrameWalk account deletion failed: stage=deletePhotos '
+            'service=firebase_storage path=users/{uid}/walkedRoutes/'
+            '${alice.walkIds.first}/photos/$photoId code=unknown',
+      ]);
+      for (final secret in [password, 'alice@example.com', 'Alice_W']) {
+        expect(logged.single, isNot(contains(secret)));
+      }
+      expect(logged.single, isNot(contains('users/alice/')));
+    });
+
+    test('an account with no walks or photos is deleted', () async {
+      final empty = FakeDeletableUser(uid: 'dana', email: 'dana@example.com');
+      userAuth = MockFirebaseAuth(signedIn: true, mockUser: empty);
+      await db.doc('usernames/dana').set({'uid': 'dana'});
+      await db.doc('users/dana').set({
+        'username': 'dana',
+        'email': 'dana@example.com',
+        'routesCompleted': 0,
+        'photosTaken': 0,
+      });
+
+      await accountsWith(storage).deleteAccount(currentPassword: password);
+
+      expect(await exists('users/dana'), isFalse);
+      expect(await exists('usernames/dana'), isFalse);
+      expect(empty.wasDeleted, isTrue);
+      expect(
+        await accountDocuments(db, alice),
+        hasLength(SeededAccount.documentCount),
+      );
+      await expectOthersUntouched();
+    });
+
+    test("a username reservation held by another account is never "
+        "released", () async {
+      await db.doc('usernames/alice_w').set({'uid': 'carol'});
+
+      await accounts.deleteAccount(currentPassword: password);
+
+      expect(await exists('users/alice'), isFalse);
+      expect((await db.doc('usernames/alice_w').get()).data(), {
+        'uid': 'carol',
+      });
+    });
+
+    test("retrying doesn't change other users' statistics", () async {
+      storage.failDeletes.add(alice.photoPaths.last);
+      await expectLater(
+        accounts.deleteAccount(currentPassword: password),
+        throwsA(isA<AccountDeletionFailure>()),
+      );
+      storage.failDeletes.clear();
+      await accounts.deleteAccount(currentPassword: password);
+
+      final bobAccount = (await db.doc('users/bob').get()).data()!;
+      expect(bobAccount['routesCompleted'], 2);
+      expect(bobAccount['photosTaken'], 4);
     });
 
     test(

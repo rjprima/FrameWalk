@@ -234,8 +234,10 @@ class ProfileProvider extends ChangeNotifier {
   Future<void> _deleteAccount(String currentPassword) async {
     try {
       await _authService.deleteAccount(currentPassword: currentPassword);
-    } on AccountDeletionFailure {
-      _deletionIncomplete = true;
+    } on AccountDeletionFailure catch (failure) {
+      // Only once something is gone; a deletion that never started leaves
+      // the account as it was.
+      if (!failure.nothingDeleted) _deletionIncomplete = true;
       unawaited(refresh());
       rethrow;
     }

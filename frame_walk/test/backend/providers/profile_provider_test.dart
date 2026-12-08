@@ -1035,6 +1035,30 @@ void main() {
       expect(provider.accountDeletionPending, isFalse);
     });
 
+    test('a deletion that never started is not shown as pending', () async {
+      whenCalling(Invocation.method(#update, null))
+          .on(firestore.doc('users/$uid'))
+          .thenThrow(
+            FirebaseException(
+              plugin: 'cloud_firestore',
+              code: 'permission-denied',
+            ),
+          );
+      await expectLater(
+        provider.deleteAccount(currentPassword: 'password123'),
+        throwsA(
+          isA<AccountDeletionFailure>().having(
+            (f) => f.nothingDeleted,
+            'nothingDeleted',
+            isTrue,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      expect(provider.accountDeletionPending, isFalse);
+      expect(provider.username, 'walker');
+    });
+
     test('signed in with the data already deleted shows as pending', () async {
       user.deleteErrorCode = 'requires-recent-login';
       await expectLater(

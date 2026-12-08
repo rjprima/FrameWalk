@@ -18,13 +18,38 @@ class AuthFailure implements Exception {
   String toString() => 'AuthFailure: $message';
 }
 
-// Account deletion failed after the password was accepted. [dataDeleted] is
-// true when all FrameWalk data is already gone and only the sign-in remains,
-// so trying again just finishes the job.
+// The steps of AuthService.deleteAccount after the password is confirmed,
+// in order.
+enum AccountDeletionStage {
+  markAccount,
+  listWalks,
+  deletePhotos,
+  deleteWalk,
+  deleteAccountRecords,
+  clearBookmarks,
+  deleteSignIn,
+}
+
+// Account deletion failed after the password was accepted.
+//   nothingDeleted  no data has been deleted, by this or an earlier attempt
+//                   (it stopped before the first deletion)
+//   dataDeleted     all FrameWalk data is gone and only the sign-in remains
+//   stage, code     where it stopped and the Firebase error code, for
+//                   diagnosis (never shown as-is)
+// Trying again resumes where it stopped.
 class AccountDeletionFailure extends AuthFailure {
   final bool dataDeleted;
+  final bool nothingDeleted;
+  final AccountDeletionStage? stage;
+  final String? code;
 
-  const AccountDeletionFailure(super.message, {this.dataDeleted = false});
+  const AccountDeletionFailure(
+    super.message, {
+    this.dataDeleted = false,
+    this.nothingDeleted = false,
+    this.stage,
+    this.code,
+  });
 }
 
 // Handles creating accounts, logging in and out, changing the email and
@@ -263,33 +288,110 @@ class AuthService {
 
   Future<void> _deleteAccount(String currentPassword) async {
     // 1.
-    final user = await _reauthenticate(currentPassword);
+    final User user;
+    try {
+      user = await _reauthenticate(currentPassword);
+    } on AuthFailure catch (failure) {
+      _logDeletion('reauthenticate', 'firebase_auth', null, failure.message);
+      rethrow;
+    }
     final uid = user.uid;
 
-    try {
-      // 2.
-      final hasAccount = await _markForDeletion(uid);
-      // 3.
-      for (final walkId in await _walks.fetchAllWalkIds(uid)) {
-        await _photos.deleteAllPhotos(walkId);
-        await _walks.deleteWalkById(uid, walkId);
+    // Whether anything may have been deleted, by this attempt or an earlier
+    // one; decides what the user is told if a step fails.
+    var started = false;
+
+    // Runs one step. On failure, logs where (debug builds) and throws an
+    // AccountDeletionFailure saying whether anything was deleted.
+    Future<T> step<T>(
+      AccountDeletionStage stage,
+      String service,
+      String path,
+      Future<T> Function() action,
+    ) async {
+      try {
+        return await action();
+      } catch (error) {
+        final (code, errorService, errorPath) = _describeError(error);
+        _logDeletion(
+          stage.name,
+          errorService ?? service,
+          errorPath ?? path,
+          code,
+        );
+        throw AccountDeletionFailure(
+          _messageForDeletionError(code, started: started),
+          nothingDeleted: !started,
+          stage: stage,
+          code: code,
+        );
       }
-      // 4.
-      if (hasAccount) await _deleteAccountRecords(uid);
-      // 5.
-      await _bookmarks.clear(uid);
-    } catch (error) {
-      throw AccountDeletionFailure(_messageForDeletionError(error));
     }
+
+    // 2.
+    final account = await step(
+      AccountDeletionStage.markAccount,
+      'cloud_firestore',
+      'users/{uid}',
+      () => _markForDeletion(uid),
+    );
+    // Marked by an earlier attempt, or already deleted by one.
+    started = account != _AccountState.newlyMarked;
+    // 3.
+    final walkIds = await step(
+      AccountDeletionStage.listWalks,
+      'cloud_firestore',
+      'users/{uid}/walks',
+      () => _walks.fetchAllWalkIds(uid),
+    );
+    started = true;
+    for (final walkId in walkIds) {
+      await step(
+        AccountDeletionStage.deletePhotos,
+        'firebase_storage',
+        'users/{uid}/walkedRoutes/$walkId/photos',
+        () => _photos.deleteAllPhotos(walkId),
+      );
+      await step(
+        AccountDeletionStage.deleteWalk,
+        'cloud_firestore',
+        'users/{uid}/walks/$walkId',
+        () => _walks.deleteWalkById(uid, walkId),
+      );
+    }
+    // 4.
+    if (account != _AccountState.missing) {
+      await step(
+        AccountDeletionStage.deleteAccountRecords,
+        'cloud_firestore',
+        'users/{uid} + usernames/{username}',
+        () => _deleteAccountRecords(uid),
+      );
+    }
+    // 5.
+    await step(
+      AccountDeletionStage.clearBookmarks,
+      'device',
+      'bookmarks',
+      () => _bookmarks.clear(uid),
+    );
 
     // 6. Firebase signs the user out as it deletes them.
     try {
       await user.delete();
     } on FirebaseAuthException catch (error) {
+      _logDeletion(
+        AccountDeletionStage.deleteSignIn.name,
+        'firebase_auth',
+        'user',
+        error.code,
+      );
       throw AccountDeletionFailure(
         'Your FrameWalk data was deleted, but your sign-in could not be '
         'removed. ${_messageForAccountChangeError(error)}',
         dataDeleted: true,
+        stage: AccountDeletionStage.deleteSignIn,
+        code: error.code,
       );
     }
     try {
@@ -298,18 +400,50 @@ class AuthService {
   }
 
   // Adds the deletion marker to users/{uid} unless it's there already.
-  // Returns false if there's no account document, which means an earlier
-  // attempt already deleted it.
-  Future<bool> _markForDeletion(String uid) async {
+  Future<_AccountState> _markForDeletion(String uid) async {
     final account = _firestore.collection('users').doc(uid);
     final snapshot = await account.get();
-    if (!snapshot.exists) return false;
-    if (snapshot.data()?['deletionRequestedAt'] == null) {
-      await account.update({
-        'deletionRequestedAt': FieldValue.serverTimestamp(),
-      });
+    if (!snapshot.exists) return _AccountState.missing;
+    if (snapshot.data()?['deletionRequestedAt'] != null) {
+      return _AccountState.alreadyMarked;
     }
-    return true;
+    await account.update({'deletionRequestedAt': FieldValue.serverTimestamp()});
+    return _AccountState.newlyMarked;
+  }
+
+  // The error code, and when known the service and the path that failed (the
+  // user ID left as {uid}).
+  (String, String?, String?) _describeError(Object error) {
+    String? path;
+    var cause = error;
+    if (cause is PhotoFailure) {
+      final photoId = cause.photoId;
+      if (photoId != null && cause.walkedRouteId != null) {
+        path =
+            'users/{uid}/walkedRoutes/${cause.walkedRouteId}/photos/$photoId';
+      }
+      if (cause.cause != null) cause = cause.cause!;
+    }
+    return switch (cause) {
+      FirebaseException(:final code, :final plugin) => (code, plugin, path),
+      PhotoStorageException(:final code) => (code, 'firebase_storage', path),
+      _ => (cause.runtimeType.toString(), null, path),
+    };
+  }
+
+  // Debug builds only. Never logs the password, tokens, email, username, or
+  // user ID.
+  static void _logDeletion(
+    String stage,
+    String service,
+    String? path,
+    String code,
+  ) {
+    if (kReleaseMode) return;
+    debugPrint(
+      'FrameWalk account deletion failed: stage=$stage service=$service '
+      'path=${path ?? '-'} code=$code',
+    );
   }
 
   // Deletes users/{uid} and releases its username in one batch, so the name
@@ -334,31 +468,38 @@ class AuthService {
   }
 
   // Never includes the error's own text, which could contain user data.
-  String _messageForDeletionError(Object error) {
-    var cause = error;
-    if (cause is PhotoFailure && cause.cause != null) cause = cause.cause!;
-    final code = switch (cause) {
-      FirebaseException(:final code) => code,
-      PhotoStorageException(:final code) => code,
-      _ => '',
-    };
+  String _messageForDeletionError(String code, {required bool started}) {
+    final offline = const {
+      'unavailable',
+      'deadline-exceeded',
+      'network-request-failed',
+      'retry-limit-exceeded',
+    }.contains(code);
+    final refused = const {
+      'permission-denied',
+      'unauthorized',
+      'unauthenticated',
+    }.contains(code);
+    if (!started) {
+      const nothing = 'Nothing was deleted.';
+      if (offline) {
+        return 'Please check your internet connection and try again. $nothing';
+      }
+      if (refused) {
+        return "FrameWalk couldn't start deleting your account because the "
+            'server refused the request. $nothing Please try again later.';
+      }
+      return 'Your account could not be deleted. $nothing Please try again.';
+    }
     const unfinished =
         'Your account was not fully deleted, and some of your data may '
         'already be gone. Please try again to finish.';
-    switch (code) {
-      case 'unavailable':
-      case 'deadline-exceeded':
-      case 'network-request-failed':
-      case 'retry-limit-exceeded':
-        return 'Please check your internet connection. $unfinished';
-      case 'permission-denied':
-      case 'unauthorized':
-      case 'unauthenticated':
-        return 'FrameWalk was not allowed to delete some of your data. '
-            '$unfinished';
-      default:
-        return unfinished;
+    if (offline) return 'Please check your internet connection. $unfinished';
+    if (refused) {
+      return 'FrameWalk was not allowed to delete some of your data. '
+          '$unfinished';
     }
+    return unfinished;
   }
 
   // Runs [action]. If Firebase says the session has ended, signs out and
@@ -487,3 +628,6 @@ class AuthService {
     }
   }
 }
+
+// What _markForDeletion found.
+enum _AccountState { newlyMarked, alreadyMarked, missing }

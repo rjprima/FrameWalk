@@ -370,6 +370,106 @@ void main() {
           as List? ??
       [];
 
+  Future<void> adminSend(String method, String url, List<int> body) async {
+    final client = HttpClient();
+    try {
+      final request = await client.openUrl(method, Uri.parse(url));
+      request.headers.set('Authorization', 'Bearer owner');
+      request.add(body);
+      final response = await request.close();
+      final text = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 300) {
+        fail('$method $url: ${response.statusCode} $text');
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  // A shared route, its stop, and its image, written as an admin (the app
+  // never writes these from an account).
+  Future<void> seedSharedRoute() async {
+    await adminSend(
+      'PATCH',
+      documentsUrl('routes/red'),
+      utf8.encode(
+        jsonEncode({
+          'fields': {
+            'name': {'stringValue': 'Red Square Walk'},
+          },
+        }),
+      ),
+    );
+    await adminSend(
+      'PATCH',
+      documentsUrl('routes/red/stops/red_1'),
+      utf8.encode(
+        jsonEncode({
+          'fields': {
+            'name': {'stringValue': 'Red Square'},
+          },
+        }),
+      ),
+    );
+    await adminSend(
+      'POST',
+      'http://$host:9199/v0/b/$bucket/o?name=routes%2Fred%2Fcover.jpg',
+      [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3],
+    );
+  }
+
+  Future<void> expectSharedRouteKept() async {
+    expect(await adminExists('routes/red'), isTrue);
+    expect(await adminExists('routes/red/stops/red_1'), isTrue);
+    expect(await adminFiles('routes/'), hasLength(1));
+  }
+
+  // The Firestore emulator's rules, which a test may swap out; restored
+  // after the test.
+  String rulesUrl() =>
+      'http://$host:8080/emulator/v1/projects/$projectId:securityRules';
+
+  Future<String> currentRules() async {
+    final body = await adminGet(rulesUrl());
+    return (((body['rules'] as Map)['files'] as List).single as Map)['content']
+        as String;
+  }
+
+  Future<void> putRules(String source) => adminSend(
+    'PUT',
+    rulesUrl(),
+    utf8.encode(
+      jsonEncode({
+        'rules': {
+          'files': [
+            {'name': 'firestore.rules', 'content': source},
+          ],
+        },
+      }),
+    ),
+  );
+
+  // Runs firestore.rules with [edits] applied (each must match), until the
+  // returned function restores them; also restored when the test ends.
+  Future<Future<void> Function()> swapRules(Map<String, String> edits) async {
+    final original = await currentRules();
+    var edited = original;
+    edits.forEach((from, to) {
+      expect(edited, contains(from), reason: 'rules no longer contain $from');
+      edited = edited.replaceFirst(from, to);
+    });
+    await putRules(edited);
+    var restored = false;
+    Future<void> restore() async {
+      if (restored) return;
+      restored = true;
+      await putRules(original);
+    }
+
+    addTearDown(restore);
+    return restore;
+  }
+
   Future<WalkedRoute> walk(String id, {bool complete = true}) async {
     final started = WalkedRoute.start(
       id: walks.newWalkId(id),
@@ -437,6 +537,7 @@ void main() {
             as String;
     final aliceWalks = await seedHistory(alice);
     bookmarks.data[alice] = ['red'];
+    await seedSharedRoute();
     expect(await adminFiles('users/$alice/'), hasLength(4));
 
     await deleting.deleteAccount(currentPassword: password);
@@ -463,6 +564,11 @@ void main() {
     // Bob's data is untouched, and still works for him.
     expect(await adminList('users/$bob/walks'), hasLength(3));
     expect(await adminFiles('users/$bob/'), hasLength(4));
+    expect(
+      (await adminGet(documentsUrl('users/$bob')))['fields']['photosTaken'],
+      {'integerValue': '3'},
+    );
+    await expectSharedRouteKept();
     await accounts.logIn(email: bobEmail, password: password);
     expect(await photos.fetchPhotos(bobWalks.first), hasLength(2));
 
@@ -533,5 +639,137 @@ void main() {
     );
     await expectLater(account(erin).delete(), denied());
     expect(await adminList('users/$erin/walks'), hasLength(3));
+  });
+
+  // The rules live in production when deletion was first tried on a device:
+  // no deletion marker, so the first write is refused. Simulated by refusing
+  // just that write in the current rules.
+  testWidgets('with the deletion rules not deployed: refused at the marker, '
+      'nothing deleted; once deployed, trying again finishes', (tester) async {
+    await signUp('frank');
+    final frank = uid();
+    await seedHistory(frank);
+    await seedSharedRoute();
+    final deploy = await swapRules({
+      ".hasOnly(['deletionRequestedAt'])":
+          ".hasOnly(['deletionRequestedAt']) && false",
+    });
+
+    await expectLater(
+      deleting.deleteAccount(currentPassword: password),
+      throwsA(
+        isA<AccountDeletionFailure>()
+            .having((f) => f.nothingDeleted, 'nothingDeleted', isTrue)
+            .having((f) => f.stage, 'stage', AccountDeletionStage.markAccount)
+            .having((f) => f.code, 'code', 'permission-denied')
+            .having(
+              (f) => f.message,
+              'message',
+              contains('Nothing was deleted'),
+            ),
+      ),
+    );
+    expect(auth.currentUser?.uid, frank);
+    expect(
+      (await adminGet(documentsUrl('users/$frank')))['fields'],
+      isNot(contains('deletionRequestedAt')),
+    );
+    expect(await adminList('users/$frank/walks'), hasLength(3));
+    expect(await adminFiles('users/$frank/'), hasLength(4));
+
+    await deploy();
+    await deleting.deleteAccount(currentPassword: password);
+
+    expect(auth.currentUser, isNull);
+    expect(await adminExists('users/$frank'), isFalse);
+    expect(await adminList('users/$frank/walks'), isEmpty);
+    expect(await adminFiles('users/$frank/'), isEmpty);
+    await expectSharedRouteKept();
+  });
+
+  testWidgets('a permission error part-way (walks refused) keeps the sign-in; '
+      'trying again finishes', (tester) async {
+    await signUp('gina');
+    final gina = uid();
+    final ginaWalks = await seedHistory(gina);
+    final restore = await swapRules({
+      'function deletionRequested(uid) {\n      return get(':
+          'function deletionRequested(uid) {\n      return false && get(',
+    });
+
+    await expectLater(
+      deleting.deleteAccount(currentPassword: password),
+      throwsA(
+        isA<AccountDeletionFailure>()
+            .having((f) => f.nothingDeleted, 'nothingDeleted', isFalse)
+            .having((f) => f.stage, 'stage', AccountDeletionStage.deleteWalk)
+            .having((f) => f.code, 'code', 'permission-denied'),
+      ),
+    );
+    // Stopped at the first completed walk (in ID order), after removing its
+    // photos; an active walk before it may already be gone.
+    expect(auth.currentUser?.uid, gina);
+    expect(await adminExists('users/$gina'), isTrue);
+    expect(
+      (await adminList('users/$gina/walks')).length,
+      inInclusiveRange(2, 3),
+    );
+    expect((await adminFiles('users/$gina/')).length, lessThan(4));
+
+    await restore();
+    await deleting.deleteAccount(currentPassword: password);
+
+    expect(auth.currentUser, isNull);
+    expect(await adminExists('users/$gina'), isFalse);
+    expect(await adminList('users/$gina/walks'), isEmpty);
+    for (final walkId in ginaWalks) {
+      for (final sub in ['photos', 'locationPoints']) {
+        expect(await adminList('users/$gina/walks/$walkId/$sub'), isEmpty);
+      }
+    }
+    expect(await adminFiles('users/$gina/'), isEmpty);
+  });
+
+  testWidgets('already-deleted files and documents do not block a retry', (
+    tester,
+  ) async {
+    await signUp('hank');
+    final hank = uid();
+    final [monday, friday, active] = await seedHistory(hank);
+    // As if an earlier attempt removed these, then stopped: a file whose
+    // metadata remains, a whole walk with its photos, and some GPS points.
+    await account(hank)
+        .update({'deletionRequestedAt': FieldValue.serverTimestamp()});
+    final [first, _] = await photos.fetchPhotos(monday);
+    await storage.ref(first.storagePath).delete();
+    await photos.deleteAllPhotos(friday);
+    await walks.deleteWalkById(hank, friday);
+    await firestore
+        .doc('users/$hank/walks/$active/locationPoints/p000000')
+        .delete();
+
+    await deleting.deleteAccount(currentPassword: password);
+
+    expect(auth.currentUser, isNull);
+    expect(await adminExists('users/$hank'), isFalse);
+    expect(await adminList('users/$hank/walks'), isEmpty);
+    expect(await adminList('users/$hank/walks/$monday/photos'), isEmpty);
+    expect(await adminFiles('users/$hank/'), isEmpty);
+  });
+
+  testWidgets('an account with no walks or photos is deleted', (tester) async {
+    final email = await signUp('ivy');
+    final ivy = uid();
+    final name = (await account(ivy).get()).data()!['username'] as String;
+
+    await deleting.deleteAccount(currentPassword: password);
+
+    expect(auth.currentUser, isNull);
+    expect(await adminExists('users/$ivy'), isFalse);
+    expect(await adminExists('usernames/${name.toLowerCase()}'), isFalse);
+    await expectLater(
+      accounts.logIn(email: email, password: password),
+      throwsA(isA<AuthFailure>()),
+    );
   });
 }

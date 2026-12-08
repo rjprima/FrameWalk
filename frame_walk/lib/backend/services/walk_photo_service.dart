@@ -532,18 +532,26 @@ class WalkPhotoService {
       for (final path in listed)
         if (path.startsWith('$folder/')) path,
     }.toList();
-    var failed = 0;
+    // Each file's error, or null once it's gone.
+    final errors = <String, Object>{};
     for (var start = 0; start < paths.length; start += _parallelDeletes) {
       final end = min(start + _parallelDeletes, paths.length);
-      final results = await Future.wait(
-        paths.sublist(start, end).map(_deleteFile),
+      await Future.wait(
+        paths.sublist(start, end).map((path) async {
+          final error = await _deleteFileError(path);
+          if (error != null) errors[path] = error;
+        }),
       );
-      failed += results.where((gone) => !gone).length;
     }
-    if (failed > 0) {
+    if (errors.isNotEmpty) {
+      final failed = errors.length;
+      final first = errors.keys.first;
       throw PhotoFailure(
         PhotoErrorCode.deleteFailed,
         'Could not delete $failed photo${failed == 1 ? '' : 's'}',
+        photoId: first.split('/').last,
+        walkedRouteId: walkedRouteId,
+        cause: errors[first],
       );
     }
 
@@ -562,6 +570,19 @@ class WalkPhotoService {
 
   // Files deleted at once by deleteAllPhotos.
   static const int _parallelDeletes = 8;
+
+  // Like _deleteFile, but keeps the error (for diagnosing a failed account
+  // deletion). A file that's already gone counts as deleted.
+  Future<Object?> _deleteFileError(String path) async {
+    try {
+      await _storage.delete(path);
+      return null;
+    } on PhotoStorageException catch (error) {
+      return error.notFound ? null : error;
+    } catch (error) {
+      return error;
+    }
+  }
 
   PhotoFailure _deleteFailure(Object error) => PhotoFailure(
     PhotoErrorCode.deleteFailed,
@@ -787,9 +808,17 @@ class PhotoFailure implements Exception {
   final PhotoErrorCode code;
   final String message;
   final String? photoId;
+  // Set by deleteAllPhotos, with photoId, for the file it couldn't delete.
+  final String? walkedRouteId;
   final Object? cause;
 
-  const PhotoFailure(this.code, this.message, {this.photoId, this.cause});
+  const PhotoFailure(
+    this.code,
+    this.message, {
+    this.photoId,
+    this.walkedRouteId,
+    this.cause,
+  });
 
   @override
   String toString() => 'PhotoFailure(${code.name}): $message';

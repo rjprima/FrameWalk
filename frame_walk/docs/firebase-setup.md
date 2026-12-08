@@ -41,6 +41,8 @@ Passwords are handled by Firebase Auth and are never stored in Firestore.
 
 Each step skips what is already gone, so trying again after a failure resumes where it stopped. The app reports success only after every step succeeds. If it stops partway, the Account page shows "Your account wasn't fully deleted" with a button to finish.
 
+If a step fails, debug and profile builds print one line to the console, such as `FrameWalk account deletion failed: stage=markAccount service=cloud_firestore path=users/{uid} code=permission-denied`. The line names the step, the Firebase service, the path with the user ID replaced by `{uid}`, and the error code. It never includes the password, email, username, or user ID. If the failure happened before anything was deleted (`stage=markAccount` or `stage=listWalks` on a first attempt), the app says "Nothing was deleted." `permission-denied` at `markAccount` means the deployed `firestore.rules` predate account deletion.
+
 **If you change `firestore.rules`,** deploy them. This requires the [Firebase CLI](https://firebase.google.com/docs/cli) and access to the project:
 
 ```bash
