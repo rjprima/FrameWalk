@@ -304,6 +304,7 @@ class _MapPageState extends State<MapPage> {
                                 final route = routes[index];
 
                                 return RouteCard(
+                                  compact: true,
                                   route: route,
                                   onTap: () =>
                                       Navigator.pop(sheetContext, route),
@@ -471,6 +472,7 @@ class _MapPageState extends State<MapPage> {
                         ),
                       ),
                       RouteCard(
+                        compact: true,
                         route: selected,
                         onTap: () => RouteInfoPage.open(context, selected),
                         onBookmarkTap: () =>
