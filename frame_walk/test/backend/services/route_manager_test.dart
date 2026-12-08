@@ -1,21 +1,21 @@
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frame_walk/backend/services/route_manager.dart';
 
 void main() {
   late RouteManager routeManager;
 
-  // Create a new RouteManager before every test.
   setUp(() {
     routeManager = RouteManager();
   });
 
-  group('RouteManager Tests', () {
-    // Test 1: Add a route successfully.
-    test('Adds a walking route', () {
+  group('RouteManager', () {
+    test('adds a walking route', () {
       final route = WalkingRoute(
         id: 'route1',
         name: 'UW Campus Walk',
-        stopIds: ['stop1', 'stop2'],
+        stops: [],
+        path: [],
       );
 
       routeManager.addRoute(route);
@@ -23,10 +23,14 @@ void main() {
       expect(routeManager.getRoute('route1'), equals(route));
     });
 
-    // Test 2: Retrieve an existing route.
-    test('Retrieves a route by ID', () {
+    test('retrieves a route by ID', () {
       routeManager.addRoute(
-        WalkingRoute(id: 'route1', name: 'Red Square Walk', stopIds: ['stop1']),
+        WalkingRoute(
+          id: 'route1',
+          name: 'Red Square Walk',
+          stops: [],
+          path: [],
+        ),
       );
 
       final result = routeManager.getRoute('route1');
@@ -35,38 +39,49 @@ void main() {
       expect(result!.name, equals('Red Square Walk'));
     });
 
-    // Test 3: Retrieve all routes.
-    test('Returns all available routes', () {
-      routeManager.addRoute(
-        WalkingRoute(id: 'route1', name: 'UW Campus Walk', stopIds: ['stop1']),
-      );
-
-      routeManager.addRoute(
-        WalkingRoute(id: 'route2', name: 'Fountain Walk', stopIds: ['stop2']),
-      );
-
-      expect(routeManager.getAllRoutes().length, equals(2));
-    });
-
-    // Test 4: Retrieve photography stops.
-    test('Returns stops for a route', () {
+    test('returns all available routes', () {
       routeManager.addRoute(
         WalkingRoute(
           id: 'route1',
           name: 'UW Campus Walk',
-          stopIds: ['stop1', 'stop2'],
+          stops: [],
+          path: [],
         ),
       );
 
-      final stops = routeManager.getStopsForRoute('route1');
+      routeManager.addRoute(
+        WalkingRoute(
+          id: 'route2',
+          name: 'Fountain Walk',
+          stops: [],
+          path: [],
+        ),
+      );
 
-      expect(stops, equals(['stop1', 'stop2']));
+      expect(routeManager.getAllRoutes().length, 2);
     });
 
-    // Test 5: Remove a route.
-    test('Removes an existing route', () {
+    test('returns stops for a route', () {
+      final route = WalkingRoute(
+        id: 'route1',
+        name: 'UW Campus Walk',
+        stops: [],
+        path: [],
+      );
+
+      routeManager.addRoute(route);
+
+      expect(routeManager.getStopsForRoute('route1'), route.stops);
+    });
+
+    test('removes an existing route', () {
       routeManager.addRoute(
-        WalkingRoute(id: 'route1', name: 'UW Campus Walk', stopIds: ['stop1']),
+        WalkingRoute(
+          id: 'route1',
+          name: 'UW Campus Walk',
+          stops: [],
+          path: [],
+        ),
       );
 
       final removed = routeManager.removeRoute('route1');
@@ -75,91 +90,113 @@ void main() {
       expect(routeManager.getRoute('route1'), isNull);
     });
 
-    // Test 6: Reject duplicate route IDs.
-    test('Rejects duplicate route IDs', () {
+    test('rejects duplicate route IDs', () {
       final route = WalkingRoute(
         id: 'route1',
         name: 'UW Campus Walk',
-        stopIds: ['stop1'],
+        stops: [],
+        path: [],
       );
 
       routeManager.addRoute(route);
 
-      expect(() => routeManager.addRoute(route), throwsArgumentError);
+      expect(
+        () => routeManager.addRoute(route),
+        throwsArgumentError,
+      );
     });
 
-    // Test 7: Reject empty route IDs.
-    test('Rejects empty route IDs', () {
+    test('rejects empty route IDs', () {
       expect(
         () => routeManager.addRoute(
-          WalkingRoute(id: '', name: 'Invalid Route', stopIds: []),
+          WalkingRoute(
+            id: '',
+            name: 'Invalid Route',
+            stops: [],
+            path: [],
+          ),
         ),
         throwsArgumentError,
       );
     });
 
-    // Test 8: Reject empty route names.
-    test('Rejects empty route names', () {
+    test('rejects empty route names', () {
       expect(
         () => routeManager.addRoute(
-          WalkingRoute(id: 'route1', name: '', stopIds: []),
+          WalkingRoute(
+            id: 'route1',
+            name: '',
+            stops: [],
+            path: [],
+          ),
         ),
         throwsArgumentError,
       );
     });
 
-    // Test 9: Unknown routes return null.
-    test('Returns null for unknown routes', () {
+    test('returns null for unknown routes', () {
       expect(routeManager.getRoute('unknown'), isNull);
     });
 
-    // Test 10: Unknown routes return no stops.
-    test('Returns empty stops for unknown routes', () {
+    test('returns empty stops for unknown routes', () {
       expect(routeManager.getStopsForRoute('unknown'), isEmpty);
     });
 
-    // Test 11: Reject empty IDs when retrieving.
-    test('Rejects empty IDs during retrieval', () {
-      expect(() => routeManager.getRoute(''), throwsArgumentError);
+    test('rejects empty IDs during retrieval', () {
+      expect(
+        () => routeManager.getRoute(''),
+        throwsArgumentError,
+      );
     });
 
-    // Test 12: Reject empty IDs when removing.
-    test('Rejects empty IDs during removal', () {
-      expect(() => routeManager.removeRoute(''), throwsArgumentError);
+    test('rejects empty IDs during removal', () {
+      expect(
+        () => routeManager.removeRoute(''),
+        throwsArgumentError,
+      );
     });
 
-    // Test 13: Removing an unknown route returns false.
-    test('Returns false for unknown route removal', () {
+    test('returns false when removing an unknown route', () {
       expect(routeManager.removeRoute('unknown'), isFalse);
     });
 
-    // Test 14: Prevent changes to returned route lists.
-    test('Prevents modifying the route list', () {
+    test('prevents modifying the returned route list', () {
       routeManager.addRoute(
-        WalkingRoute(id: 'route1', name: 'UW Campus Walk', stopIds: ['stop1']),
+        WalkingRoute(
+          id: 'route1',
+          name: 'UW Campus Walk',
+          stops: [],
+          path: [],
+        ),
       );
 
-      expect(() => routeManager.getAllRoutes().clear(), throwsUnsupportedError);
+      expect(
+        () => routeManager.getAllRoutes().clear(),
+        throwsUnsupportedError,
+      );
     });
 
-    // Test 15: Prevent changes to photography stops.
-    test('Prevents modifying stop IDs', () {
+    test('prevents modifying a route stops list', () {
       final route = WalkingRoute(
         id: 'route1',
         name: 'UW Campus Walk',
-        stopIds: ['stop1'],
+        stops: [],
+        path: [],
       );
 
-      expect(() => route.stopIds.add('stop2'), throwsUnsupportedError);
+      expect(
+        () => route.stops.clear(),
+        throwsUnsupportedError,
+      );
     });
 
-    // Test 16: Store duration, distance, and scenery tags.
-    test('Stores route metadata and filters by scenery tags', () {
+    test('stores route metadata and filters by scenery tags', () {
       final route = WalkingRoute(
         id: 'uw',
         name: 'UW Campus Walk',
-        stopIds: ['quad', 'fountain'],
         description: 'Photography walk around campus',
+        stops: [],
+        path: [],
         estimatedMinutes: 30,
         distanceMiles: 1.2,
         sceneryTags: ['Nature', 'Architecture'],
@@ -171,26 +208,35 @@ void main() {
       expect(routeManager.getRoute('uw')!.distanceMiles, 1.2);
 
       expect(routeManager.filterBySceneryTags(['nature']), [route]);
-
       expect(routeManager.filterBySceneryTags(['urban']), isEmpty);
     });
 
-    // Test 17: Update an existing route.
-    test('Updates route information', () {
+    test('updates an existing route', () {
       routeManager.addRoute(
-        WalkingRoute(id: 'uw', name: 'Old Name', stopIds: []),
+        WalkingRoute(
+          id: 'uw',
+          name: 'Old Name',
+          stops: [],
+          path: [],
+        ),
       );
 
-      final updated = routeManager.getRoute('uw')!.copyWith(name: 'New Name');
+      final updated = routeManager.getRoute('uw')!.copyWith(
+        name: 'New Name',
+      );
 
       expect(routeManager.updateRoute(updated), isTrue);
       expect(routeManager.getRoute('uw')!.name, 'New Name');
     });
 
-    // Test 18: Bookmark and unbookmark a route.
-    test('Bookmarks and unbookmarks a route', () {
+    test('bookmarks and unbookmarks a route', () {
       routeManager.addRoute(
-        WalkingRoute(id: 'uw', name: 'UW Walk', stopIds: []),
+        WalkingRoute(
+          id: 'uw',
+          name: 'UW Walk',
+          stops: [],
+          path: [],
+        ),
       );
 
       expect(routeManager.setBookmarked('uw', true), isTrue);
@@ -202,12 +248,12 @@ void main() {
       expect(routeManager.getBookmarkedRoutes(), isEmpty);
     });
 
-    // Test 19: Prevent changes to scenery tags.
-    test('Prevents modifying scenery tags', () {
+    test('prevents modifying scenery tags', () {
       final route = WalkingRoute(
         id: 'uw',
         name: 'UW Walk',
-        stopIds: [],
+        stops: [],
+        path: [],
         sceneryTags: ['Nature'],
       );
 
@@ -217,24 +263,40 @@ void main() {
       );
     });
 
-    // Test 20: Reject invalid distance and duration.
-    test('Rejects invalid route duration and distance', () {
+    test('rejects invalid route duration', () {
       expect(
         () => WalkingRoute(
           id: 'uw',
           name: 'UW Walk',
-          stopIds: [],
+          stops: [],
+          path: [],
           estimatedMinutes: -1,
         ),
         throwsArgumentError,
       );
+    });
 
+    test('rejects invalid route distance', () {
       expect(
         () => WalkingRoute(
           id: 'uw',
           name: 'UW Walk',
-          stopIds: [],
+          stops: [],
+          path: [],
           distanceMiles: -0.5,
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects non-finite route distance', () {
+      expect(
+        () => WalkingRoute(
+          id: 'uw',
+          name: 'UW Walk',
+          stops: [],
+          path: [],
+          distanceMiles: double.infinity,
         ),
         throwsArgumentError,
       );

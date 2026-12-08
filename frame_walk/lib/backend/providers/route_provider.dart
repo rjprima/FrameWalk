@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../models/mock_route_data.dart';
 import '../services/bookmark_store.dart';
 import '../services/route_manager.dart';
+import 'package:frame_walk/backend/services/route_interface.dart';
 
 /// Single source of truth for routes and bookmarks.
 class RouteProvider extends ChangeNotifier {
@@ -14,16 +15,20 @@ class RouteProvider extends ChangeNotifier {
 
   RouteProvider({
     RouteManager? manager,
-    bool seedMockData = true,
+    bool seedMockData = false,
     BookmarkStore? bookmarkStore,
     Stream<String?>? userIds,
   }) : _manager = manager ?? RouteManager(),
        _bookmarkStore = bookmarkStore {
+
     if (seedMockData) {
       for (final route in MockRouteData.routes) {
         _manager.addRoute(route);
       }
+    } else {
+      loadRoutes();
     }
+
     if (bookmarkStore != null && userIds != null) {
       _authSubscription = userIds.listen((id) {
         unawaited(loadBookmarksForUser(id));
@@ -50,6 +55,16 @@ class RouteProvider extends ChangeNotifier {
   }
 
   bool isBookmarked(String id) => byId(id)?.isBookmarked ?? false;
+
+  Future<void> loadRoutes() async {
+    RouteInterface ri = RouteInterface();
+    List<WalkingRoute> routes = await ri.getAllRoutes();
+    for (int i = 0; i < routes.length; i++) {
+      _manager.addRoute(routes[i]);
+    }
+    
+    _notify();
+  }
 
   /// Load the bookmarks for this account. Calling with null clears them on logout.
   /// A version token prevents an old asynchronous read from leaking another

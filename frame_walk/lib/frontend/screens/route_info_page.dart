@@ -3,7 +3,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../../backend/services/route_manager.dart';
-import '../../models/mock_route_data.dart';
 import '../../models/route_stop.dart';
 import '../../backend/providers/route_provider.dart';
 import '../theme/app_theme.dart';
@@ -32,17 +31,6 @@ class RouteInfoPage extends StatefulWidget {
 class _RouteInfoPageState extends State<RouteInfoPage> {
   GoogleMapController? _mapController;
 
-  // TODO: replace MockRouteData with real stop / geometry lookups.
-  late final List<RouteStop> _stops;
-  late final List<LatLng> _routePoints;
-
-  @override
-  void initState() {
-    super.initState();
-    _stops = MockRouteData.getStops(widget.route.id);
-    _routePoints = MockRouteData.getRoutePoints(widget.route.id);
-  }
-
   @override
   void dispose() {
     _mapController?.dispose();
@@ -50,17 +38,17 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
   }
 
   // Zoom the map so the whole route is visible (same idea as the Map page).
-  Future<void> _fitRoute() async {
-    if (_routePoints.isEmpty) return;
+  Future<void> _fitRoute(List<LatLng> routePoints) async {
+    if (routePoints.isEmpty) return;
     // Let the map lay out before animating to bounds.
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
 
-    var south = _routePoints.first.latitude;
+    var south = routePoints.first.latitude;
     var north = south;
-    var west = _routePoints.first.longitude;
+    var west = routePoints.first.longitude;
     var east = west;
-    for (final point in _routePoints) {
+    for (final point in routePoints) {
       if (point.latitude < south) south = point.latitude;
       if (point.latitude > north) north = point.latitude;
       if (point.longitude < west) west = point.longitude;
@@ -77,8 +65,8 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
     );
   }
 
-  Set<Marker> _buildMarkers() {
-    return _stops.map((stop) {
+  Set<Marker> _buildMarkers(List<RouteStop> stops) {
+    return stops.map((stop) {
       return Marker(
         markerId: MarkerId(stop.id),
         position: LatLng(stop.latitude, stop.longitude),
@@ -88,13 +76,13 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
   }
 
   // Same look as the selected route on the Map page.
-  Set<Polyline> _buildPolylines() {
-    if (_routePoints.isEmpty) return {};
+  Set<Polyline> _buildPolylines(List<LatLng> routePoints) {
+    if (routePoints.isEmpty) return {};
 
     return {
       Polyline(
         polylineId: PolylineId(widget.route.id),
-        points: _routePoints,
+        points: routePoints,
         color: AppTheme.teal,
         width: 6,
       ),
@@ -102,12 +90,12 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
   }
 
   // White dots at each bend
-  Set<Circle> _buildCircles() {
+  Set<Circle> _buildCircles(List<LatLng> routePoints) {
     return {
-      for (var i = 1; i < _routePoints.length - 1; i++)
+      for (var i = 1; i < routePoints.length - 1; i++)
         Circle(
           circleId: CircleId('${widget.route.id}-$i'),
-          center: _routePoints[i],
+          center: routePoints[i],
           radius: 7,
           fillColor: Colors.white,
           strokeColor: AppTheme.teal,
@@ -119,6 +107,11 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final provider = context.watch<RouteProvider>();
+
+    final currentRoute = provider.byId(widget.route.id);
+    final stops = currentRoute?.stops ?? [];
+    final routePoints = currentRoute?.path ?? [];
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -133,22 +126,22 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: _routePoints.isEmpty
+                      child: routePoints.isEmpty
                           ? const Center(child: Text('Route map unavailable'))
                           : GoogleMap(
                               initialCameraPosition: CameraPosition(
-                                target: _routePoints.first,
+                                target: routePoints.first,
                                 zoom: 15,
                               ),
-                              markers: _buildMarkers(),
-                              polylines: _buildPolylines(),
-                              circles: _buildCircles(),
+                              markers: _buildMarkers(stops),
+                              polylines: _buildPolylines(routePoints),
+                              circles: _buildCircles(routePoints),
                               zoomControlsEnabled: false,
                               mapToolbarEnabled: false,
                               myLocationButtonEnabled: false,
                               onMapCreated: (controller) {
                                 _mapController = controller;
-                                _fitRoute();
+                                _fitRoute(routePoints);
                               },
                             ),
                     ),
@@ -202,7 +195,7 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                           size: 20,
                         ),
                         const SizedBox(width: 6),
-                        Text('${_stops.length} stops'),
+                        Text('${stops.length} stops'),
 
                         const SizedBox(width: 12),
 
@@ -237,8 +230,8 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                                 MaterialPageRoute(
                                   builder: (context) => ActiveWalkPage(
                                     route: widget.route,
-                                    stops: _stops,
-                                    routePoints: _routePoints,
+                                    stops: stops,
+                                    routePoints: routePoints,
                                   ),
                                 ),
                               ),
@@ -326,7 +319,7 @@ class _RouteInfoPageState extends State<RouteInfoPage> {
                     const SizedBox(height: 12),
 
                     RouteStopsList<RouteStop>(
-                      stops: _stops,
+                      stops: stops,
                       stopName: (stop) => stop.name,
                       stopPrompt: (stop) => stop.prompt,
                     ),
